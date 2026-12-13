@@ -1,0 +1,33 @@
+{
+  "name": "fanverse",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:api": "npm --workspace apps/api run start:dev",
+    "dev:web": "npm --workspace apps/web run dev",
+    "build": "npm run build --workspaces --if-present",
+    "lint": "eslint .",
+    "format:check": "prettier --check \"apps/**/*.{ts,tsx,mjs,cjs,json,css,html}\" \"*.{json,mjs}\" README.md",
+    "format": "prettier --write \"apps/**/*.{ts,tsx,mjs,cjs,json,css,html}\" \"*.{json,mjs}\" README.md",
+    "test": "npm run test --workspaces --if-present",
+    "test:integration": "npm --workspace apps/api run test:integration"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-react-refresh": "0.5.8",
+    "globals": "17.15.0",
+    "jsdom": "27.0.1",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0"
+  },
+  "engines": {
+    "node": ">=24.14.0"
+  }
+}

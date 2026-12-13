@@ -1,0 +1,32 @@
+{
+  "name": "@fanverse/api",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "start:dev": "node --env-file=../../.env scripts/dev.mjs",
+    "build": "node ../../node_modules/typescript/bin/tsc -p tsconfig.build.json",
+    "start": "node --env-file=../../.env dist/main.js",
+    "bootstrap:admin": "node --env-file=../../.env dist/cli/bootstrap-admin.js",
+    "test": "jest --config jest.config.cjs --runInBand",
+    "test:integration": "npm run build && node --test test/health.integration.test.mjs test/auth.integration.test.mjs"
+  },
+  "dependencies": {
+    "@nestjs/common": "12.6.3",
+    "@nestjs/core": "12.6.3",
+    "@nestjs/mongoose": "12.0.2",
+    "@nestjs/platform-express": "12.6.3",
+    "class-transformer": "0.5.1",
+    "class-validator": "0.15.1",
+    "mongoose": "9.13.4",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@jest/globals": "30.5.2",
+    "@types/express": "5.0.6",
+    "@types/jest": "30.0.0",
+    "@types/node": "24.19.5",
+    "jest": "30.5.2",
+    "ts-jest": "29.4.15"
+  }
+}

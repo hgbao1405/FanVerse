@@ -1,0 +1,455 @@
+// SUPERSEDED HISTORICAL ARTIFACT — do not implement or validate for current architecture.
+// Phase 3 data access now uses Mongoose per ADR-0006; see docs/data/mongoose-models.md.
+// Retained only to preserve the previously reviewed Prisma field/collection history.
+
+enum GlobalRole {
+  FAN
+  MODERATOR
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  LOCKED
+  DELETED
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum ProposalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ManagerRole {
+  MANAGER
+}
+
+enum PostSource {
+  FAN
+  OFFICIAL
+}
+
+enum PostVisibility {
+  PUBLIC
+  FOLLOWERS
+}
+
+enum ContentStatus {
+  ACTIVE
+  HIDDEN
+  REMOVED
+}
+
+enum ReactionType {
+  LIKE
+}
+
+enum PollType {
+  AVATAR
+  COVER
+  FANDOM_NAME
+}
+
+enum PollState {
+  DRAFT
+  PUBLISHED
+  CANCELLED
+}
+
+enum MediaPurpose {
+  AVATAR
+  COVER
+  POST_IMAGE
+  POLL_OPTION
+}
+
+enum MediaState {
+  PENDING
+  READY
+  REJECTED
+  DELETED
+}
+
+enum ReportTargetType {
+  POST
+  COMMENT
+  ARTIST
+  USER
+}
+
+enum ReportStatus {
+  OPEN
+  REVIEWING
+  RESOLVED
+  DISMISSED
+}
+
+enum ApplicationStatus {
+  PENDING
+  APPLIED
+  FAILED
+}
+
+type OfficialLink {
+  label String
+  url   String
+}
+
+type MediaRef {
+  mediaId  ObjectId
+  altText  String?
+  sortOrder Int
+}
+
+type PollOption {
+  optionKey  String
+  label      String
+  mediaId    ObjectId?
+  altText    String?
+  sortOrder  Int
+  voteCount  Int
+}
+
+model User {
+  id               ObjectId          @id @map("_id")
+  loginIdentifier  String            @unique
+  email            String?
+  username         String?
+  passwordHash     String
+  displayName      String
+  avatarMediaId    ObjectId?
+  bio              String?
+  globalRole       GlobalRole
+  status           UserStatus
+  createdAt        DateTime          @onCreate(now())
+  updatedAt        DateTime          @onCreate(now()) @onUpdate(now())
+  sessions         Session[]
+  follows          ArtistFollow[]    @relation("FollowUser")
+  managerGrants    ArtistManagerGrant[] @relation("GrantRecipient")
+  grantsIssued     ArtistManagerGrant[] @relation("GrantActor")
+  proposals        ArtistProposal[]  @relation("ProposalAuthor")
+  posts            Post[]            @relation("PostAuthor")
+  comments         Comment[]         @relation("CommentAuthor")
+  reactions        Reaction[]        @relation("ReactionAuthor")
+  pollVotes        PollVote[]        @relation("VoteAuthor")
+  notifications    Notification[]
+  reports          Report[]           @relation("ReportAuthor")
+  auditEvents      AuditEvent[]       @relation("AuditActor")
+  mediaAssets      MediaAsset[]
+  pollsCreated     Poll[]              @relation("PollCreator")
+  resultsApplied   PollResultApplication[] @relation("ResultApplier")
+  fandomChangesConfirmed ArtistFandomHistory[] @relation("FandomConfirmer")
+  proposalsReviewed ArtistProposal[]   @relation("ProposalReviewer")
+
+  @@map("users")
+}
+
+model Session {
+  id         ObjectId  @id @map("_id")
+  tokenHash  String    @unique
+  userId     ObjectId
+  user       User      @relation(fields: [userId], references: [id])
+  createdAt  DateTime  @onCreate(now())
+  lastSeenAt DateTime
+  expiresAt  DateTime
+  absoluteExpiresAt DateTime
+  csrfTokenHash String
+  revokedAt  DateTime?
+  updatedAt  DateTime  @onCreate(now()) @onUpdate(now())
+
+  @@index([userId, expiresAt])
+  @@map("sessions")
+}
+
+model Artist {
+  id                 ObjectId              @id @map("_id")
+  name               String
+  stageName          String
+  slug               String                @unique
+  normalizedName     String
+  normalizedStageName String
+  bio                String?
+  avatarMediaId      ObjectId?
+  coverMediaId       ObjectId?
+  genres             String[]
+  officialLinks      OfficialLink[]
+  currentFandomName String?
+  verificationStatus VerificationStatus
+  publishedAt        DateTime?
+  createdAt          DateTime              @onCreate(now())
+  updatedAt          DateTime              @onCreate(now()) @onUpdate(now())
+  follows            ArtistFollow[]
+  managerGrants      ArtistManagerGrant[]
+  posts              Post[]
+  polls              Poll[]
+  approvedProposals  ArtistProposal[]      @relation("ApprovedArtist")
+  fandomHistory      ArtistFandomHistory[]
+  resultApplications PollResultApplication[]
+
+  @@index([normalizedName])
+  @@index([normalizedStageName])
+  @@index([publishedAt])
+  @@map("artists")
+}
+
+model ArtistFollow {
+  id         ObjectId @id @map("_id")
+  userId     ObjectId
+  artistId   ObjectId
+  user       User     @relation("FollowUser", fields: [userId], references: [id])
+  artist     Artist   @relation(fields: [artistId], references: [id])
+  createdAt  DateTime @onCreate(now())
+
+  @@unique([userId, artistId])
+  @@index([artistId, createdAt])
+  @@map("artist_follows")
+}
+
+model ArtistManagerGrant {
+  id               ObjectId    @id @map("_id")
+  userId           ObjectId
+  artistId         ObjectId
+  grantedByUserId  ObjectId
+  role             ManagerRole
+  user             User        @relation("GrantRecipient", fields: [userId], references: [id])
+  artist           Artist      @relation(fields: [artistId], references: [id])
+  grantedBy        User        @relation("GrantActor", fields: [grantedByUserId], references: [id])
+  grantedAt        DateTime    @onCreate(now())
+  revokedAt        DateTime?
+  revocationReason String?
+
+  @@index([artistId, userId, revokedAt])
+  @@index([userId, revokedAt])
+  @@map("artist_manager_grants")
+}
+
+model ArtistProposal {
+  id                 ObjectId       @id @map("_id")
+  proposerUserId     ObjectId
+  proposedName       String
+  proposedStageName  String?
+  normalizedName     String
+  details            String?
+  status             ProposalStatus
+  reviewedByUserId   ObjectId?
+  approvedArtistId   ObjectId?
+  decisionNote       String?
+  proposer           User           @relation("ProposalAuthor", fields: [proposerUserId], references: [id])
+  reviewer           User?          @relation("ProposalReviewer", fields: [reviewedByUserId], references: [id])
+  approvedArtist     Artist?        @relation("ApprovedArtist", fields: [approvedArtistId], references: [id])
+  createdAt          DateTime       @onCreate(now())
+  updatedAt          DateTime       @onCreate(now()) @onUpdate(now())
+  reviewedAt         DateTime?
+
+  @@index([status, createdAt])
+  @@index([normalizedName])
+  @@map("artist_proposals")
+}
+
+model Post {
+  id            ObjectId        @id @map("_id")
+  authorUserId  ObjectId
+  artistId      ObjectId?
+  source        PostSource
+  body          String
+  media         MediaRef[]
+  visibility    PostVisibility
+  status        ContentStatus
+  author        User            @relation("PostAuthor", fields: [authorUserId], references: [id])
+  artist        Artist?         @relation(fields: [artistId], references: [id])
+  comments      Comment[]
+  reactions     Reaction[]
+  createdAt     DateTime        @onCreate(now())
+  updatedAt     DateTime        @onCreate(now()) @onUpdate(now())
+
+  @@index([artistId, status, createdAt])
+  @@index([authorUserId, createdAt])
+  @@map("posts")
+}
+
+model Comment {
+  id            ObjectId     @id @map("_id")
+  postId        ObjectId
+  authorUserId  ObjectId
+  body          String
+  status        ContentStatus
+  post          Post         @relation(fields: [postId], references: [id])
+  author        User         @relation("CommentAuthor", fields: [authorUserId], references: [id])
+  createdAt     DateTime     @onCreate(now())
+  updatedAt     DateTime     @onCreate(now()) @onUpdate(now())
+
+  @@index([postId, status, createdAt])
+  @@index([authorUserId, createdAt])
+  @@map("comments")
+}
+
+model Reaction {
+  id            ObjectId      @id @map("_id")
+  postId        ObjectId
+  userId        ObjectId
+  type          ReactionType
+  post          Post          @relation(fields: [postId], references: [id])
+  user          User          @relation("ReactionAuthor", fields: [userId], references: [id])
+  createdAt     DateTime      @onCreate(now())
+
+  @@unique([postId, userId, type])
+  @@index([postId, type])
+  @@map("reactions")
+}
+
+model Poll {
+  id                    ObjectId       @id @map("_id")
+  artistId              ObjectId
+  createdByUserId       ObjectId
+  type                  PollType
+  title                 String
+  description           String?
+  options               PollOption[]
+  totalVotes            Int
+  state                 PollState
+  startsAt              DateTime
+  endsAt                DateTime
+  finalizedAt           DateTime?
+  tieParentPollId       ObjectId?
+  artist                Artist         @relation(fields: [artistId], references: [id])
+  creator               User           @relation("PollCreator", fields: [createdByUserId], references: [id])
+  voteRecords           PollVote[]
+  resultApplication     PollResultApplication?
+  createdAt             DateTime       @onCreate(now())
+  updatedAt             DateTime       @onCreate(now()) @onUpdate(now())
+  version               Int
+
+  @@index([artistId, state, startsAt])
+  @@index([artistId, endsAt])
+  @@map("polls")
+}
+
+model PollVote {
+  id           ObjectId @id @map("_id")
+  pollId       ObjectId
+  optionKey    String
+  userId       ObjectId
+  acceptedAt   DateTime
+  poll         Poll     @relation(fields: [pollId], references: [id])
+  user         User     @relation("VoteAuthor", fields: [userId], references: [id])
+
+  @@unique([pollId, userId])
+  @@index([pollId, optionKey])
+  @@map("poll_votes")
+}
+
+model PollResultApplication {
+  id                 ObjectId          @id @map("_id")
+  pollId             ObjectId          @unique
+  artistId           ObjectId
+  optionKey          String
+  appliedByUserId    ObjectId
+  status             ApplicationStatus
+  previousValue      String?
+  appliedValue       String?
+  failureCode        String?
+  poll               Poll              @relation(fields: [pollId], references: [id])
+  artist             Artist            @relation(fields: [artistId], references: [id])
+  appliedBy          User              @relation("ResultApplier", fields: [appliedByUserId], references: [id])
+  createdAt          DateTime          @onCreate(now())
+  updatedAt          DateTime          @onCreate(now()) @onUpdate(now())
+  appliedAt          DateTime?
+
+  @@index([status, updatedAt])
+  @@map("poll_result_applications")
+}
+
+model ArtistFandomHistory {
+  id               ObjectId @id @map("_id")
+  artistId         ObjectId
+  name             String
+  sourcePollId     ObjectId?
+  confirmedById    ObjectId
+  appliedAt        DateTime
+  retiredAt        DateTime?
+  artist           Artist   @relation(fields: [artistId], references: [id])
+  confirmedBy      User     @relation("FandomConfirmer", fields: [confirmedById], references: [id])
+  createdAt        DateTime @onCreate(now())
+
+  @@index([artistId, appliedAt])
+  @@map("artist_fandom_history")
+}
+
+model MediaAsset {
+  id             ObjectId    @id @map("_id")
+  ownerUserId    ObjectId
+  owner          User        @relation(fields: [ownerUserId], references: [id])
+  storageKey     String      @unique
+  purpose        MediaPurpose
+  state          MediaState
+  mimeType       String
+  sizeBytes      Int
+  altText        String?
+  sourceUrl      String?
+  rightsNote     String?
+  createdAt      DateTime    @onCreate(now())
+  updatedAt      DateTime    @onCreate(now()) @onUpdate(now())
+
+  @@index([ownerUserId, state, createdAt])
+  @@map("media_assets")
+}
+
+model Notification {
+  id               ObjectId @id @map("_id")
+  recipientUserId  ObjectId
+  type             String
+  payload          Json
+  readAt           DateTime?
+  createdAt        DateTime @onCreate(now())
+  recipient        User     @relation(fields: [recipientUserId], references: [id])
+
+  @@index([recipientUserId, createdAt])
+  @@index([recipientUserId, readAt, createdAt])
+  @@map("notifications")
+}
+
+model Report {
+  id                ObjectId        @id @map("_id")
+  reporterUserId    ObjectId
+  targetType        ReportTargetType
+  targetId          ObjectId
+  reason            String
+  details           String?
+  status            ReportStatus
+  resolvedByUserId  ObjectId?
+  resolution        String?
+  resolvedAt        DateTime?
+  reporter          User            @relation("ReportAuthor", fields: [reporterUserId], references: [id])
+  createdAt         DateTime        @onCreate(now())
+  updatedAt         DateTime        @onCreate(now()) @onUpdate(now())
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId, status])
+  @@map("reports")
+}
+
+model AuditEvent {
+  id             ObjectId @id @map("_id")
+  actorUserId    ObjectId
+  action         String
+  targetType     String
+  targetId       ObjectId
+  outcome        String
+  reason         String?
+  requestId      String?
+  details        Json?
+  actor          User     @relation("AuditActor", fields: [actorUserId], references: [id])
+  createdAt      DateTime @onCreate(now())
+
+  @@index([targetType, targetId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("audit_events")
+}
+

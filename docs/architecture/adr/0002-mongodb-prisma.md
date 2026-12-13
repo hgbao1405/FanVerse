@@ -1,0 +1,16 @@
+# ADR-0002: MongoDB và lớp truy cập dữ liệu
+
+> **Lịch sử:** ADR này lưu quyết định Prisma ban đầu để tham chiếu. Người dùng thay quyết định đó bằng Mongoose trong Phase 3; ADR-0006 là quyết định đang có hiệu lực. Không dùng các hướng dẫn Prisma bên dưới cho triển khai mới.
+
+- **Trạng thái:** Superseded bởi [ADR-0006: MongoDB + Mongoose](0006-mongodb-mongoose.md)
+- **Ngày:** 13/12/2026
+- **Bối cảnh:** MongoDB được người dùng chọn làm data store. Đặc tả trước đó cũng chọn Prisma ORM, nhưng hỗ trợ MongoDB và API Prisma thay đổi theo major version.
+- **Quyết định sản phẩm:** MongoDB và Prisma ORM là stack đã được người dùng xác nhận; không tự thay bằng PostgreSQL hoặc driver thuần. Data access được cô lập theo module; dùng MongoDB driver session chỉ cho khả năng mà Prisma ORM chưa hỗ trợ, sau khi được review trong kế hoạch triển khai.
+- **Lựa chọn triển khai còn mở:** Phiên bản Prisma và mức chấp nhận Release Candidate/Early Access. Không tự ghim bản Prisma cũ thiếu cập nhật bảo mật chỉ để giữ API quen thuộc. Trước Foundation cần compatibility spike về phiên bản được hỗ trợ, schema/index workflow, query/aggregation và transaction.
+- **Khuyến nghị:** Dùng phiên bản Prisma có hỗ trợ MongoDB được cập nhật và ổn định tại thời điểm Foundation. Tài liệu chính thức hiện ghi Prisma ORM 8 MongoDB ở Early Access/Release Candidate; nếu vẫn ở trạng thái này khi dựng Foundation, cần trình rõ rủi ro và xin bạn xác nhận trước khi cài. Không đổi ORM âm thầm.
+- **Mongo modeling:** ObjectId; embed dữ liệu nhỏ thuộc cùng aggregate như poll options; tách vote/post/follow/comment cần truy vấn độc lập. MongoDB không enforce foreign keys nên service kiểm tra reference/ownership.
+- **Atomicity:** Một document write là atomic. Cast vote cần tăng Poll tally và insert PollVote trong một transaction để tally không lệch khi duplicate/race; dùng MongoDB driver session qua adapter và cùng session cho mọi write. Apply result, moderation/approval multi-document cũng cần transaction nếu yêu cầu synchronous all-or-nothing; nếu không, dùng workflow idempotent có recovery. MongoDB transaction yêu cầu replica set. Prisma MongoDB hiện không có transaction wrapper theo tài liệu ORM 8.
+- **Index:** unique index bắt buộc cho user email/username, artist slug, follow(userId, artistId), poll vote(pollId, userId), reaction theo quy tắc; index truy vấn feed, poll results, notifications/report theo query plan.
+- **Trade-off:** Document model linh hoạt và gần object TypeScript; reference consistency/query joins nhiều collection do ứng dụng đảm nhiệm. ORM connector có thể giới hạn API/aggregation so với driver.
+- **Căn cứ kỹ thuật:** Prisma hiện ghi MongoDB ở Early Access cho ORM 8 và chưa có transaction wrapper MongoDB; multi-document transaction dùng session của MongoDB Node.js driver. MongoDB yêu cầu replica set/sharded deployment cho transaction. Xem [Prisma supported databases](https://www.prisma.io/docs/orm/supported-databases), [Prisma transactions/runtime](https://www.prisma.io/docs/orm/reference/transactions-and-runtime) và [MongoDB transactions](https://www.mongodb.com/docs/manual/core/transactions/).
+- **Kiểm tra Phase 4:** Proof of concept local gồm unique vote/follow, lookup feed, aggregation tally, replica set transaction/apply-result và quy trình thay đổi schema/index. Nếu fail, quay lại ADR để xin chốt phương án, không tự đổi stack.

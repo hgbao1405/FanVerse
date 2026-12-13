@@ -1,0 +1,1240 @@
+openapi: 3.1.0
+info:
+  title: FanVerse API
+  version: 1.0.0-draft
+  description: >
+    Phase 3 API contract is the design baseline. Group 1 implements account registration, session authentication, profile editing, and password recovery/change. Remaining product API operations are reserved for later approved Phase 5 groups. Cookie sessions are server-managed; mutation requests require CSRF protection and trusted Origin validation.
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Local API placeholder
+tags:
+  - name: Auth
+  - name: Users
+  - name: Artists
+  - name: Posts
+  - name: Polls
+  - name: Notifications
+  - name: Moderation
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Register a FanVerse account
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: Account created; session cookie and CSRF token are issued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthSessionResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Create a server-managed session
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Authenticated; session cookie and CSRF token issued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthSessionResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke current session
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204': { description: Session revoked; repeated logout is safe }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /auth/csrf:
+    get:
+      tags: [Auth]
+      summary: Issue or refresh the CSRF token for the current session
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200':
+          description: Synchronizer token; client keeps it in memory and sends it on mutations
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [csrfToken]
+                properties:
+                  csrfToken: { type: string, minLength: 32 }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /auth/password/forgot:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Request password recovery
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [loginIdentifier]
+              properties:
+                loginIdentifier: { type: string, maxLength: 254 }
+      responses:
+        '202': { description: Generic response; does not disclose account existence. Development delivers through a local fake email adapter only. }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /auth/password/reset:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Reset password with a one-time recovery token
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, newPassword]
+              properties:
+                token: { type: string, minLength: 32, writeOnly: true }
+                newPassword: { type: string, minLength: 12, writeOnly: true }
+      responses:
+        '204': { description: Password reset with one-time, expiring token; token consumed and every active session revoked atomically }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /users/me:
+    get:
+      tags: [Users]
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200':
+          description: Current user profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    patch:
+      tags: [Users]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProfilePatch' }
+      responses:
+        '200':
+          description: Updated profile
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/UserProfile' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /users/me/password:
+    put:
+      tags: [Users]
+      summary: Change the current user's password
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PasswordChangeRequest' }
+      responses:
+        '200':
+          description: Password changed; other sessions revoked and current session rotated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthSessionResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /artists:
+    get:
+      tags: [Artists]
+      security: []
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 100 }
+        - name: cursor
+          in: query
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: Published artist directory
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ArtistPage' }
+  /artists/{slug}:
+    parameters:
+      - name: slug
+        in: path
+        required: true
+        schema: { type: string, maxLength: 160 }
+    get:
+      tags: [Artists]
+      security: []
+      responses:
+        '200':
+          description: Public artist page
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Artist' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /artists/{artistId}/follow:
+    parameters:
+      - $ref: '#/components/parameters/ArtistId'
+    put:
+      tags: [Artists]
+      summary: Follow an artist; idempotent for an existing follow
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204': { description: Follow is active }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Artists]
+      summary: Unfollow an artist; idempotent if already absent
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204': { description: Follow is absent }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /artist-proposals:
+    post:
+      tags: [Artists]
+      summary: Submit a proposed artist page for Admin review
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ArtistProposalRequest' }
+      responses:
+        '201': { description: Pending proposal created }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /artist-proposals/mine:
+    get:
+      tags: [Artists]
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200': { description: Current user's proposal history }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /admin/artist-proposals:
+    get:
+      tags: [Artists]
+      summary: List proposals for Admin review
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [PENDING, APPROVED, REJECTED] }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200': { description: Admin proposal queue with candidate matches }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/artist-proposals/{proposalId}/decision:
+    parameters:
+      - name: proposalId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+    post:
+      tags: [Artists]
+      summary: Approve/link or reject an artist proposal
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [APPROVE_CREATE, APPROVE_LINK, REJECT] }
+                artistId: { type: [string, 'null'], pattern: '^[0-9a-fA-F]{24}$' }
+                decisionNote: { type: [string, 'null'], maxLength: 2000 }
+      responses:
+        '200': { description: Decision recorded with reviewer and timestamp }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/artists:
+    post:
+      tags: [Artists]
+      summary: Create an unpublished artist page as Admin
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, stageName, slug]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+                stageName: { type: string, minLength: 1, maxLength: 120 }
+                slug: { type: string, minLength: 1, maxLength: 160 }
+                bio: { type: [string, 'null'], maxLength: 5000 }
+      responses:
+        '201': { description: Unpublished artist created }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/artists/{artistId}:
+    parameters:
+      - $ref: '#/components/parameters/ArtistId'
+    patch:
+      tags: [Artists]
+      summary: Update artist profile, publication or verification state as Admin
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                name: { type: string, maxLength: 120 }
+                stageName: { type: string, maxLength: 120 }
+                slug: { type: string, maxLength: 160 }
+                bio: { type: [string, 'null'], maxLength: 5000 }
+                verificationStatus: { type: string, enum: [UNVERIFIED, PENDING, VERIFIED, REJECTED] }
+                published: { type: boolean }
+      responses:
+        '200': { description: Artist updated; verification/publication action audited }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /artists/{artistId}/posts:
+    parameters:
+      - $ref: '#/components/parameters/ArtistId'
+    get:
+      tags: [Posts]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200': { description: Artist posts with source labels }
+  /feed:
+    get:
+      tags: [Posts]
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: source
+          in: query
+          schema: { type: string, enum: [FAN, OFFICIAL] }
+      responses:
+        '200': { description: Paginated feed from followed artists }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /posts:
+    post:
+      tags: [Posts]
+      summary: Create a fan post
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PostCreateRequest' }
+      responses:
+        '201': { description: Created; source is assigned by the server as FAN }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+  /artists/{artistId}/official-posts:
+    parameters:
+      - $ref: '#/components/parameters/ArtistId'
+    post:
+      tags: [Posts]
+      summary: Create an official artist post as an active Artist Manager or Admin
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PostCreateRequest' }
+      responses:
+        '201': { description: Created; server assigns OFFICIAL source and artist scope }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+  /posts/{postId}:
+    parameters:
+      - name: postId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+    patch:
+      tags: [Posts]
+      summary: Edit own post or act with moderation permission
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PostPatch' }
+      responses:
+        '200': { description: Updated post }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Posts]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204': { description: Deleted or hidden per policy }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /posts/{postId}/reactions:
+    parameters:
+      - name: postId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+    put:
+      tags: [Posts]
+      summary: Like a post; idempotent for the same user
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204': { description: Like is active }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+    delete:
+      tags: [Posts]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204': { description: Like is absent }
+  /users/me/follows:
+    get:
+      tags: [Artists]
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200': { description: Current user's followed artists }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /admin/artists/{artistId}/manager-grants:
+    parameters:
+      - $ref: '#/components/parameters/ArtistId'
+    post:
+      tags: [Artists]
+      summary: Grant scoped Artist Manager access after verification
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [userId, role]
+              properties:
+                userId: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+                role: { type: string, enum: [MANAGER] }
+      responses:
+        '201': { description: Scoped grant recorded with granting Admin and timestamp }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /admin/manager-grants/{grantId}/revoke:
+    parameters:
+      - name: grantId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+    post:
+      tags: [Artists]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 1000 }
+      responses:
+        '204': { description: Grant revoked; repeat revoke is idempotent }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /posts/{postId}/comments:
+    parameters:
+      - name: postId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+    get:
+      tags: [Posts]
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200': { description: Paginated visible comments }
+    post:
+      tags: [Posts]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 5000 }
+      responses:
+        '201': { description: Comment created }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /comments/{commentId}:
+    parameters:
+      - name: commentId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+    delete:
+      tags: [Posts]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204': { description: Deleted or hidden by owner/moderation policy }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /artists/{artistId}/polls:
+    parameters:
+      - $ref: '#/components/parameters/ArtistId'
+    get:
+      tags: [Polls]
+      security: []
+      parameters:
+        - name: state
+          in: query
+          schema: { type: string, enum: [UPCOMING, OPEN, ENDED] }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200': { description: Poll list with state and public totals }
+    post:
+      tags: [Polls]
+      summary: Create a draft poll; requires manager grant for this artist or Admin
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PollCreateRequest' }
+      responses:
+        '201': { description: Draft poll created }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /polls/{pollId}:
+    parameters:
+      - $ref: '#/components/parameters/PollId'
+    get:
+      tags: [Polls]
+      security: []
+      responses:
+        '200':
+          description: Poll, options, current totals and state
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Poll' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Polls]
+      summary: Edit before startsAt; reject option/time changes once voting has started
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PollPatch' }
+      responses:
+        '200': { description: Updated draft }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /polls/{pollId}/publish:
+    parameters:
+      - $ref: '#/components/parameters/PollId'
+    post:
+      tags: [Polls]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '200': { description: Published; schedule shown in UTC+7 }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /polls/{pollId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/PollId'
+    post:
+      tags: [Polls]
+      summary: Cancel a scheduled poll before startsAt; no early close after voting opens
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204': { description: Poll cancelled; repeated cancellation is idempotent }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Poll has started or has already ended }
+  /polls/{pollId}/votes:
+    parameters:
+      - $ref: '#/components/parameters/PollId'
+    post:
+      tags: [Polls]
+      summary: Cast one immutable vote; voter must be authenticated and follow the artist
+      description: >
+        The server validates poll window and follower eligibility. The immutable vote ledger insert and Poll materialized
+        counter updates commit together in a MongoDB session transaction. A unique (pollId, userId) index prevents duplicate votes.
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [optionKey]
+              properties:
+                optionKey: { type: string, minLength: 1, maxLength: 64 }
+      responses:
+        '201':
+          description: Vote and materialized counters committed atomically; includes receipt and current totals
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VoteReceipt' }
+        '200':
+          description: Idempotent retry for the already-recorded same option
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VoteReceipt' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Not following the artist or action not allowed }
+        '409': { description: Already voted for another option, poll closed, or stale state }
+  /polls/{pollId}/my-vote:
+    parameters:
+      - $ref: '#/components/parameters/PollId'
+    get:
+      tags: [Polls]
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200':
+          description: Existing vote receipt or null
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/VoteReceipt'
+                  - type: 'null'
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /polls/{pollId}/results:
+    parameters:
+      - $ref: '#/components/parameters/PollId'
+    get:
+      tags: [Polls]
+      security: []
+      responses:
+        '200':
+          description: Live totals while open; final totals after ended
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PollResults' }
+  /polls/{pollId}/apply-result:
+    parameters:
+      - $ref: '#/components/parameters/PollId'
+    post:
+      tags: [Polls]
+      summary: Explicitly apply the winning option; manager/Admin only
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [optionKey]
+              properties:
+                optionKey: { type: string }
+      responses:
+        '200': { description: Applied atomically or idempotent replay of the same poll/option application }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { description: Poll has no unique winner, wrong option, or another application exists }
+        '503': { description: Retryable transaction failure; retry the same poll and option to resume the pending idempotent application }
+  /media/upload-intents:
+    post:
+      tags: [Posts]
+      summary: Create a short-lived upload intent for an allowed image
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [purpose, mimeType, sizeBytes]
+              properties:
+                purpose: { type: string, enum: [AVATAR, COVER, POST_IMAGE, POLL_OPTION] }
+                artistId: { type: [string, 'null'], pattern: '^[0-9a-fA-F]{24}$' }
+                mimeType: { type: string, enum: [image/jpeg, image/png, image/webp] }
+                sizeBytes: { type: integer, minimum: 1, maximum: 10485760, description: Maximum 10 MiB per image }
+                altText: { type: [string, 'null'], maxLength: 300 }
+      responses:
+        '201': { description: Upload URL and pending media identifier; URL is secret and short-lived }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+  /media/{mediaId}/complete:
+    parameters:
+      - name: mediaId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+    post:
+      tags: [Posts]
+      summary: Verify upload completion and transition media to READY or REJECTED
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '200': { description: Current media verification state; idempotent completion }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /notifications:
+    get:
+      tags: [Notifications]
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: unreadOnly
+          in: query
+          schema: { type: boolean, default: false }
+      responses:
+        '200': { description: Current user's paginated notifications }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /notifications/{notificationId}/read:
+    parameters:
+      - name: notificationId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+    put:
+      tags: [Notifications]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204': { description: Marked read; idempotent }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /reports:
+    post:
+      tags: [Moderation]
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportRequest' }
+      responses:
+        '201': { description: Report accepted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /admin/reports:
+    get:
+      tags: [Moderation]
+      summary: List reports assigned to the current Moderator/Admin
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [OPEN, REVIEWING, RESOLVED, DISMISSED] }
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200': { description: Paginated moderation queue }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /admin/reports/{reportId}/assignment:
+    parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+    put:
+      tags: [Moderation]
+      summary: Assign or unassign a report to a Moderator (Admin only)
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportAssignmentRequest' }
+      responses:
+        '200': { description: Assignment updated and audit event recorded }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /admin/reports/{reportId}/decision:
+    parameters:
+      - name: reportId
+        in: path
+        required: true
+        schema: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+    post:
+      tags: [Moderation]
+      summary: Record a moderation decision within the assigned scope
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, resolution]
+              properties:
+                decision: { type: string, enum: [REMOVE, HIDE, NO_VIOLATION, ESCALATE] }
+                resolution: { type: string, minLength: 1, maxLength: 2000 }
+      responses:
+        '200': { description: Decision recorded with actor, time and outcome }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '409': { $ref: '#/components/responses/Conflict' }
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: fanverse_session
+    csrfToken:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      schema: { type: string, format: uri }
+    ArtistId:
+      name: artistId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+    PollId:
+      name: pollId
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+  responses:
+    BadRequest:
+      description: Validation error
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Unauthorized:
+      description: Authentication required
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Forbidden:
+      description: Forbidden by role, scope, ownership, CSRF or Origin policy
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    NotFound:
+      description: Not found or concealed by policy
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    Conflict:
+      description: Duplicate or stale state
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    TooLarge:
+      description: Request or media exceeds configured limit
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+    RateLimited:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ApiError' }
+  schemas:
+    ApiError:
+      type: object
+      required: [status, code, title, requestId]
+      properties:
+        status: { type: integer }
+        code: { type: string }
+        title: { type: string }
+        detail: { type: string }
+        requestId: { type: string }
+        fieldErrors:
+          type: array
+          items:
+            type: object
+            required: [field, code, message]
+            properties:
+              field: { type: string }
+              code: { type: string }
+              message: { type: string }
+    RegisterRequest:
+      type: object
+      required: [loginIdentifier, displayName, password]
+      additionalProperties: false
+      properties:
+        loginIdentifier: { type: string, minLength: 3, maxLength: 254 }
+        email: { type: [string, 'null'], format: email, maxLength: 254, description: Optional address for password recovery }
+        displayName: { type: string, minLength: 1, maxLength: 80 }
+        password: { type: string, minLength: 12, writeOnly: true }
+    AuthSessionResponse:
+      type: object
+      required: [user, csrfToken]
+      properties:
+        user: { $ref: '#/components/schemas/UserProfile' }
+        csrfToken: { type: string, minLength: 32, description: Keep in memory; never persist in localStorage }
+    PasswordChangeRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      additionalProperties: false
+      properties:
+        currentPassword: { type: string, writeOnly: true }
+        newPassword: { type: string, minLength: 12, writeOnly: true }
+    ReportAssignmentRequest:
+      type: object
+      required: [moderatorUserId]
+      additionalProperties: false
+      properties:
+        moderatorUserId: { type: [string, 'null'], pattern: '^[0-9a-fA-F]{24}$', description: Null unassigns the report }
+    LoginRequest:
+      type: object
+      required: [loginIdentifier, password]
+      properties:
+        loginIdentifier: { type: string }
+        password: { type: string, writeOnly: true }
+    UserProfile:
+      type: object
+      required: [id, displayName, globalRole, status]
+      properties:
+        id: { type: string }
+        displayName: { type: string }
+        email: { type: [string, 'null'], format: email, description: Optional address used for recovery; only returned to the authenticated owner }
+        username: { type: [string, 'null'] }
+        avatarUrl: { type: [string, 'null'], format: uri }
+        bio: { type: [string, 'null'], maxLength: 500 }
+        globalRole: { type: string, enum: [FAN, MODERATOR, ADMIN] }
+        status: { type: string, enum: [ACTIVE, LOCKED, DELETED] }
+    ProfilePatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        displayName: { type: string, minLength: 1, maxLength: 80 }
+        username: { type: [string, 'null'], maxLength: 40 }
+        avatarMediaId: { type: [string, 'null'], pattern: '^[0-9a-fA-F]{24}$' }
+        bio: { type: [string, 'null'], maxLength: 500 }
+    Artist:
+      type: object
+      required: [id, name, stageName, slug, verificationStatus, officialLinks]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        stageName: { type: string }
+        slug: { type: string }
+        bio: { type: [string, 'null'] }
+        avatarUrl: { type: [string, 'null'], format: uri }
+        coverUrl: { type: [string, 'null'], format: uri }
+        genres: { type: array, items: { type: string } }
+        officialLinks: { type: array, items: { type: object } }
+        verificationStatus: { type: string, enum: [UNVERIFIED, PENDING, VERIFIED, REJECTED] }
+        followerCount: { type: integer, minimum: 0 }
+    ArtistPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Artist' } }
+        nextCursor: { type: [string, 'null'] }
+    ArtistProposalRequest:
+      type: object
+      required: [proposedName]
+      additionalProperties: false
+      properties:
+        proposedName: { type: string, minLength: 1, maxLength: 120 }
+        proposedStageName: { type: [string, 'null'], maxLength: 120 }
+        details: { type: [string, 'null'], maxLength: 2000 }
+    PostCreateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        artistId: { type: [string, 'null'], pattern: '^[0-9a-fA-F]{24}$' }
+        body: { type: string, maxLength: 10000 }
+        mediaIds:
+          type: array
+          minItems: 1
+          maxItems: 8
+          items: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+      anyOf:
+        - required: [body]
+          properties:
+            body: { type: string, minLength: 1 }
+        - required: [mediaIds]
+    PostPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        body: { type: string, minLength: 1, maxLength: 10000 }
+    PollCreateRequest:
+      type: object
+      required: [type, title, options, startsAt, endsAt]
+      additionalProperties: false
+      properties:
+        type: { type: string, enum: [AVATAR, COVER, FANDOM_NAME] }
+        title: { type: string, minLength: 1, maxLength: 160 }
+        description: { type: [string, 'null'], maxLength: 3000 }
+        options:
+          type: array
+          minItems: 2
+          maxItems: 10
+          items: { $ref: '#/components/schemas/PollOptionInput' }
+        startsAt:
+          type: string
+          format: date-time
+          description: RFC3339 instant with UTC offset; UI uses Asia/Ho_Chi_Minh (UTC+7); backend stores UTC
+        endsAt:
+          type: string
+          format: date-time
+          description: Must be later than startsAt; manager selects the instant; backend normalizes to UTC and treats endsAt as exclusive
+    PollPatch:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        title: { type: string, minLength: 1, maxLength: 160 }
+        description: { type: [string, 'null'], maxLength: 3000 }
+        options:
+          type: array
+          minItems: 2
+          maxItems: 10
+          items: { $ref: '#/components/schemas/PollOptionInput' }
+        startsAt: { type: string, format: date-time, description: Editable only before poll starts; UI uses UTC+7 }
+        endsAt: { type: string, format: date-time, description: Editable only before poll starts; exclusive cutoff; UI uses UTC+7 }
+    PollOptionInput:
+      type: object
+      required: [label]
+      additionalProperties: false
+      properties:
+        label: { type: string, minLength: 1, maxLength: 200 }
+        mediaId: { type: [string, 'null'], pattern: '^[0-9a-fA-F]{24}$', description: Required for AVATAR/COVER image polls; forbidden for FANDOM_NAME polls }
+        altText: { type: [string, 'null'], maxLength: 300 }
+        sortOrder: { type: integer, minimum: 0, maximum: 9 }
+    Poll:
+      type: object
+      required: [id, artistId, type, title, state, startsAt, endsAt, totalVotes, options]
+      properties:
+        id: { type: string }
+        artistId: { type: string }
+        type: { type: string, enum: [AVATAR, COVER, FANDOM_NAME] }
+        title: { type: string }
+        description: { type: [string, 'null'] }
+        state: { type: string, enum: [UPCOMING, OPEN, ENDED, CANCELLED] }
+        startsAt: { type: string, format: date-time, description: UTC instant; UI formats UTC+7 }
+        endsAt: { type: string, format: date-time, description: UTC instant; UI formats UTC+7 }
+        totalVotes: { type: integer, minimum: 0 }
+        options:
+          type: array
+          items:
+            type: object
+            required: [optionKey, label, voteCount, percentage]
+            properties:
+              optionKey: { type: string }
+              label: { type: string }
+              mediaUrl: { type: [string, 'null'], format: uri }
+              voteCount: { type: integer, minimum: 0 }
+              percentage: { type: number, minimum: 0, maximum: 100 }
+    PollResults:
+      type: object
+      required: [pollId, state, totalVotes, computedAt, options]
+      properties:
+        pollId: { type: string }
+        state: { type: string, enum: [UPCOMING, OPEN, ENDED, CANCELLED] }
+        totalVotes: { type: integer, minimum: 0 }
+        computedAt: { type: string, format: date-time }
+        options:
+          type: array
+          items:
+            type: object
+            required: [optionKey, voteCount, percentage]
+            properties:
+              optionKey: { type: string }
+              voteCount: { type: integer, minimum: 0 }
+              percentage: { type: number, minimum: 0, maximum: 100 }
+    VoteReceipt:
+      type: object
+      required: [voteId, pollId, optionKey, acceptedAt, results]
+      properties:
+        voteId: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+        pollId: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+        optionKey: { type: string }
+        acceptedAt: { type: string, format: date-time, description: Server UTC instant }
+        results: { $ref: '#/components/schemas/PollResults' }
+    ReportRequest:
+      type: object
+      required: [targetType, targetId, reason]
+      additionalProperties: false
+      properties:
+        targetType: { type: string, enum: [POST, COMMENT, ARTIST, USER] }
+        targetId: { type: string, pattern: '^[0-9a-fA-F]{24}$' }
+        reason: { type: string, minLength: 1, maxLength: 120 }
+        details: { type: [string, 'null'], maxLength: 2000 }
+
