@@ -79,10 +79,12 @@ export class DatabaseIndexesService implements OnApplicationBootstrap {
           .catch(() => []);
         const actual = present.find((item) => item.name === index.name);
         const keyMatches =
-          actual && JSON.stringify(Object.entries(actual.key)) === JSON.stringify(Object.entries(index.key));
+          actual &&
+          JSON.stringify(Object.entries(actual.key)) === JSON.stringify(Object.entries(index.key));
         const uniquenessMatches = Boolean(actual?.unique) === Boolean(index.options?.unique);
         const partialFilterMatches =
-          stable(actual?.partialFilterExpression) === stable(index.options?.partialFilterExpression);
+          stable(actual?.partialFilterExpression) ===
+          stable(index.options?.partialFilterExpression);
         if (!actual || !keyMatches || !uniquenessMatches || !partialFilterMatches) {
           throw new Error(`Required MongoDB index is missing or mismatched: ${index.name}`);
         }

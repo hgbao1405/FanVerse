@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -89,11 +89,16 @@ after(async () => {
 
 test('registration, profile, password reset, password change, and session revocation work', async () => {
   const credentials = {
-    loginIdentifier: `fan-${process.pid}@example.test`,
+    loginIdentifier: `fan-${process.pid}`,
     email: `fan-${process.pid}@example.test`,
     displayName: 'Fan One',
-    password: 'InitialPassword!123',
+    password: 'Minimum8',
   };
+  const tooShort = await request('/auth/register', {
+    method: 'POST',
+    body: { ...credentials, loginIdentifier: `short-${process.pid}`, password: 'Short7!' },
+  });
+  assert.equal(tooShort.status, 400);
   const registration = await request('/auth/register', { method: 'POST', body: credentials });
   assert.equal(registration.status, 201);
   const auth = await registration.json();
@@ -118,11 +123,19 @@ test('registration, profile, password reset, password change, and session revoca
     body: { displayName: 'Fan Updated', username: `fan${process.pid}`, bio: 'Music fan' },
   });
   assert.equal(update.status, 200);
-  assert.equal((await update.json()).displayName, 'Fan Updated');
+  const updatedProfile = await update.json();
+  assert.equal(updatedProfile.displayName, 'Fan Updated');
+  assert.equal(updatedProfile.email, credentials.email);
+  const storedUser = await admin
+    .useDb(database)
+    .collection('users')
+    .findOne({ loginIdentifier: credentials.loginIdentifier });
+  assert.equal(storedUser.displayName, 'Fan Updated');
+  assert.equal(storedUser.email, credentials.email);
 
   const forgot = await request('/auth/password/forgot', {
     method: 'POST',
-    body: { loginIdentifier: credentials.loginIdentifier },
+    body: { loginIdentifier: credentials.email },
   });
   assert.equal(forgot.status, 202);
   const message = JSON.parse(
@@ -157,7 +170,7 @@ test('registration, profile, password reset, password change, and session revoca
 
   const login = await request('/auth/login', {
     method: 'POST',
-    body: { loginIdentifier: credentials.loginIdentifier, password: 'ReplacementPassword!456' },
+    body: { loginIdentifier: credentials.email, password: 'ReplacementPassword!456' },
   });
   assert.equal(login.status, 200);
   const loginBody = await login.json();
@@ -182,4 +195,61 @@ test('registration, profile, password reset, password change, and session revoca
   });
   assert.equal(logout.status, 204);
   assert.equal((await request('/users/me', { cookie: newCookie })).status, 401);
+
+  const bootstrapEnv = {
+    ...process.env,
+    NODE_ENV: 'test',
+    MONGODB_URI: 'mongodb://127.0.0.1:27017/?replicaSet=rs0',
+    MONGODB_DB: database,
+    MONGODB_SERVER_SELECTION_TIMEOUT_MS: '5000',
+    FANVERSE_BOOTSTRAP_LOGIN: `admin-${process.pid}@example.test`,
+    FANVERSE_BOOTSTRAP_DISPLAY_NAME: 'Test Admin',
+    FANVERSE_BOOTSTRAP_PASSWORD: 'AdminTestPassword!123',
+  };
+  const bootstrap = spawnSync(process.execPath, ['dist/cli/bootstrap-admin.js'], {
+    cwd: new URL('..', import.meta.url),
+    env: bootstrapEnv,
+    encoding: 'utf8',
+  });
+  assert.equal(bootstrap.status, 0, bootstrap.stderr);
+  assert.doesNotMatch(`${bootstrap.stdout}${bootstrap.stderr}`, /AdminTestPassword/);
+  const adminDocument = await admin
+    .useDb(database)
+    .collection('users')
+    .findOne({ loginIdentifier: bootstrapEnv.FANVERSE_BOOTSTRAP_LOGIN });
+  assert.notEqual(adminDocument.passwordHash, bootstrapEnv.FANVERSE_BOOTSTRAP_PASSWORD);
+  assert.match(adminDocument.passwordHash, /^scrypt\$/);
+  assert.equal(
+    await admin
+      .useDb(database)
+      .collection('audit_events')
+      .countDocuments({ action: 'ADMIN_BOOTSTRAPPED' }),
+    1,
+  );
+  const repeatedBootstrap = spawnSync(process.execPath, ['dist/cli/bootstrap-admin.js'], {
+    cwd: new URL('..', import.meta.url),
+    env: bootstrapEnv,
+    encoding: 'utf8',
+  });
+  assert.notEqual(repeatedBootstrap.status, 0);
+  assert.match(repeatedBootstrap.stderr, /Admin already exists/);
+  const adminLogin = await request('/auth/login', {
+    method: 'POST',
+    body: {
+      loginIdentifier: bootstrapEnv.FANVERSE_BOOTSTRAP_LOGIN,
+      password: bootstrapEnv.FANVERSE_BOOTSTRAP_PASSWORD,
+    },
+  });
+  assert.equal(adminLogin.status, 200);
+  assert.equal((await adminLogin.json()).user.globalRole, 'ADMIN');
+  const publicAdminRegistration = await request('/auth/register', {
+    method: 'POST',
+    body: {
+      loginIdentifier: 'self-admin@example.test',
+      displayName: 'Self Admin',
+      password: 'PublicAdminPassword!123',
+      globalRole: 'ADMIN',
+    },
+  });
+  assert.equal(publicAdminRegistration.status, 400);
 });

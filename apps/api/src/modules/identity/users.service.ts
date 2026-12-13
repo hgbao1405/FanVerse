@@ -42,13 +42,21 @@ export class UsersService {
     }
   }
 
-  findCredential(loginIdentifier: string): Promise<UserRecord | null> {
+  async findCredential(loginIdentifier: string): Promise<UserRecord | null> {
     const normalized = normalizeLoginIdentifier(loginIdentifier);
-    return this.users
-      .findOne({ $or: [{ loginIdentifier: normalized }, { email: normalized }] })
+    const byLogin = await this.users
+      .findOne({ loginIdentifier: normalized })
       .select('+passwordHash')
       .lean<UserRecord>()
       .exec();
+    if (byLogin) return byLogin;
+    const byEmail = await this.users
+      .find({ email: normalized })
+      .limit(2)
+      .select('+passwordHash')
+      .lean<UserRecord[]>()
+      .exec();
+    return byEmail.length === 1 ? byEmail[0]! : null;
   }
 
   findCredentialById(userId: Types.ObjectId): Promise<UserRecord | null> {

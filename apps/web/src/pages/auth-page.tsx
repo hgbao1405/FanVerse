@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { apiRequest, establishSession, restoreSession, setCsrfToken } from '../api/auth-api';
 import type { UserProfile } from '../api/auth-api';
@@ -13,12 +13,24 @@ export function AuthPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [resetToken, setResetToken] = useState(
+    () => new URLSearchParams(location.search).get('token') ?? '',
+  );
 
   useEffect(() => {
     void restoreSession()
-      .then(setUser)
+      .then((profile) => {
+        setUser(profile);
+        setMode('profile');
+        setError('');
+      })
       .catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (resetToken && location.search.includes('token='))
+      history.replaceState(null, '', '/reset-password');
+  }, [resetToken]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -51,12 +63,16 @@ export function AuthPage() {
           'Nếu tài khoản có thể khôi phục, hướng dẫn đã được ghi vào hộp thư giả trong môi trường phát triển.',
         );
       } else if (mode === 'reset') {
-        const token = new URLSearchParams(location.search).get('token') ?? value('token');
+        if (value('newPassword') !== value('confirmNewPassword')) {
+          throw new Error('Mật khẩu xác nhận không khớp.');
+        }
+        const token = resetToken || value('token');
         await apiRequest('/auth/password/reset', {
           method: 'POST',
           body: JSON.stringify({ token, newPassword: value('newPassword') }),
         });
         setMessage('Mật khẩu đã đổi. Tất cả phiên đăng nhập cũ đã bị thu hồi.');
+        setResetToken('');
         setMode('login');
       } else if (mode === 'profile') {
         const updated = await apiRequest<UserProfile>('/users/me', {
@@ -70,6 +86,9 @@ export function AuthPage() {
         setUser(updated);
         setMessage('Hồ sơ đã được cập nhật.');
       } else {
+        if (value('newPassword') !== value('confirmNewPassword')) {
+          throw new Error('Mật khẩu xác nhận không khớp.');
+        }
         const result = await apiRequest<{ user: UserProfile; csrfToken: string }>(
           '/users/me/password',
           {
@@ -219,10 +238,20 @@ export function AuthPage() {
             )}
             {(mode === 'register' || mode === 'reset' || mode === 'password') && (
               <Field
-                label="Mật khẩu mới"
-                name="newPassword"
+                label={mode === 'register' ? 'Mật khẩu' : 'Mật khẩu mới'}
+                name={mode === 'register' ? 'password' : 'newPassword'}
                 type="password"
-                minLength={12}
+                minLength={8}
+                required
+                autoComplete="new-password"
+              />
+            )}
+            {(mode === 'reset' || mode === 'password') && (
+              <Field
+                label="Xác nhận mật khẩu mới"
+                name="confirmNewPassword"
+                type="password"
+                minLength={8}
                 required
                 autoComplete="new-password"
               />
@@ -236,7 +265,7 @@ export function AuthPage() {
                 autoComplete="current-password"
               />
             )}
-            {mode === 'reset' && !new URLSearchParams(location.search).has('token') && (
+            {mode === 'reset' && !resetToken && (
               <Field label="Mã khôi phục" name="token" required />
             )}
             <Submit busy={busy}>
@@ -284,14 +313,33 @@ function Field(props: {
   placeholder?: string;
   disabled?: boolean;
 }) {
+  const id = useId();
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const isPassword = props.type === 'password';
+  const { label, ...inputProps } = props;
   return (
-    <label className="block text-sm font-semibold">
-      {props.label}
-      <input
-        {...props}
-        className="mt-1 w-full rounded-xl border border-slate-200 px-4 py-3 font-normal outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100 disabled:bg-slate-50"
-      />
-    </label>
+    <div className="block text-sm font-semibold">
+      <label htmlFor={id}>{label}</label>
+      <div className="relative mt-1">
+        <input
+          {...inputProps}
+          id={id}
+          type={isPassword && passwordVisible ? 'text' : props.type}
+          className={`w-full rounded-xl border border-slate-200 px-4 py-3 font-normal outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100 disabled:bg-slate-50 ${isPassword ? 'pr-20' : ''}`}
+        />
+        {isPassword && (
+          <button
+            type="button"
+            aria-label={`${passwordVisible ? 'Ẩn' : 'Hiện'} mật khẩu: ${label}`}
+            aria-pressed={passwordVisible}
+            onClick={() => setPasswordVisible((visible) => !visible)}
+            className="absolute inset-y-0 right-3 my-auto h-fit rounded px-2 py-1 text-xs font-bold text-violet-700 hover:bg-violet-50 focus-visible:outline-2 focus-visible:outline-violet-700"
+          >
+            {passwordVisible ? 'Ẩn' : 'Hiện'}
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 

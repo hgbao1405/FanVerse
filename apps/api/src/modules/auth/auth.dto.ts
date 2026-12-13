@@ -12,7 +12,7 @@ export class RegisterDto {
   displayName!: string;
 
   @IsString()
-  @MinLength(12)
+  @MinLength(8)
   @MaxLength(256)
   password!: string;
 
@@ -48,7 +48,7 @@ export class ResetPasswordDto {
   token!: string;
 
   @IsString()
-  @MinLength(12)
+  @MinLength(8)
   @MaxLength(256)
   newPassword!: string;
 }
@@ -60,7 +60,7 @@ export class ChangePasswordDto {
   currentPassword!: string;
 
   @IsString()
-  @MinLength(12)
+  @MinLength(8)
   @MaxLength(256)
   newPassword!: string;
 }

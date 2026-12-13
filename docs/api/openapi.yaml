@@ -123,7 +123,7 @@ paths:
               required: [token, newPassword]
               properties:
                 token: { type: string, minLength: 32, writeOnly: true }
-                newPassword: { type: string, minLength: 12, writeOnly: true }
+                newPassword: { type: string, minLength: 8, writeOnly: true }
       responses:
         '204': { description: Password reset with one-time, expiring token; token consumed and every active session revoked atomically }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -1036,7 +1036,7 @@ components:
         loginIdentifier: { type: string, minLength: 3, maxLength: 254 }
         email: { type: [string, 'null'], format: email, maxLength: 254, description: Optional address for password recovery }
         displayName: { type: string, minLength: 1, maxLength: 80 }
-        password: { type: string, minLength: 12, writeOnly: true }
+        password: { type: string, minLength: 8, writeOnly: true }
     AuthSessionResponse:
       type: object
       required: [user, csrfToken]
@@ -1049,7 +1049,7 @@ components:
       additionalProperties: false
       properties:
         currentPassword: { type: string, writeOnly: true }
-        newPassword: { type: string, minLength: 12, writeOnly: true }
+        newPassword: { type: string, minLength: 8, writeOnly: true }
     ReportAssignmentRequest:
       type: object
       required: [moderatorUserId]

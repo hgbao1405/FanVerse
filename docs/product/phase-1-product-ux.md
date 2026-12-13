@@ -343,6 +343,7 @@ Sau khi bắt đầu, phương án không chỉnh sửa. Xem trước thể hi�
 ### 5.2 Auth và hồ sơ
 
 - Đăng ký/đăng nhập có nhãn trường, yêu cầu mật khẩu, lỗi định dạng; lỗi thông tin xác thực không tiết lộ tài khoản tồn tại.
+- Mật khẩu mới dài tối thiểu 8 ký tự; có nút hiện/ẩn để người dùng kiểm tra nội dung trước khi gửi.
 - Email đăng ký tùy chọn để phục vụ khôi phục mật khẩu; không bắt buộc xác minh email trong MVP.
 - Sau đăng nhập quay về URL/hành động ban đầu nếu an toàn; nếu không, về Bảng tin.
 - Đăng xuất có phản hồi rõ và trở về khu vực công khai.

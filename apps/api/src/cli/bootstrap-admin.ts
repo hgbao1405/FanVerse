@@ -40,9 +40,13 @@ async function promptMasked(label: string): Promise<string> {
 
 async function main(): Promise<void> {
   const config = new AppConfig().settings;
-  if (config.environment !== 'development' || config.mongoDatabase !== 'fanverse_dev') {
+  const permittedDevelopment =
+    config.environment === 'development' && config.mongoDatabase === 'fanverse_dev';
+  const permittedTest =
+    config.environment === 'test' && config.mongoDatabase.startsWith('fanverse_group1_test_');
+  if (!permittedDevelopment && !permittedTest) {
     throw new Error(
-      'Admin bootstrap is limited to NODE_ENV=development and MONGODB_DB=fanverse_dev.',
+      'Admin bootstrap is limited to the FanVerse development database or an isolated Group 1 test database.',
     );
   }
   const loginIdentifier = process.env.FANVERSE_BOOTSTRAP_LOGIN?.trim()
@@ -54,9 +58,11 @@ async function main(): Promise<void> {
       'Set FANVERSE_BOOTSTRAP_LOGIN and FANVERSE_BOOTSTRAP_DISPLAY_NAME for this command.',
     );
   }
-  const password = await promptMasked('Choose an Admin password (12+ characters): ');
-  if (password.length < 12 || password.length > 256)
-    throw new Error('Password must contain 12–256 characters.');
+  const password = permittedTest
+    ? (process.env.FANVERSE_BOOTSTRAP_PASSWORD ?? '')
+    : await promptMasked('Choose an Admin password (8+ characters): ');
+  if (password.length < 8 || password.length > 256)
+    throw new Error('Password must contain 8–256 characters.');
 
   const connection = await mongoose
     .createConnection(config.mongoUri, {

@@ -74,6 +74,7 @@ Admin có thể tạo trang trực tiếp. Người dùng có thể gửi đề 
 
 - Đăng ký với định danh hợp lệ, kiểm tra trùng; đăng nhập/đăng xuất an toàn.
 - Email đăng ký là tùy chọn; người dùng đã đăng nhập có thể đổi mật khẩu sau khi xác thực mật khẩu hiện tại.
+- Mật khẩu phải có ít nhất 8 ký tự; giới hạn tối đa 256 ký tự.
 - Khôi phục mật khẩu dùng token một lần, lưu dạng hash, có thời hạn; phản hồi không tiết lộ tài khoản/email có tồn tại. Development dùng email adapter giả, không gửi email ra ngoài.
 - Admin đầu tiên chỉ được tạo bằng CLI bootstrap có điều kiện và audit; không có public Admin registration hay mật khẩu mặc định.
 - Xem/cập nhật tên hiển thị, ảnh đại diện, mô tả; đổi/khôi phục mật khẩu theo luồng không tiết lộ mật khẩu/token.
