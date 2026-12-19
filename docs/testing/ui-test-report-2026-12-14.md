@@ -1,7 +1,9 @@
 ﻿# Báo cáo kiểm thử UI và hồ sơ FanVerse
 
-**Ngày:** 14/12/2026  
-**Phạm vi:** Đăng nhập/đăng ký, khôi phục phiên, quên/đặt lại mật khẩu, xem và cập nhật hồ sơ, đổi mật khẩu, hiện/ẩn mật khẩu, đăng xuất; kiểm tra riêng ánh xạ `displayName` và `email` qua frontend, API và MongoDB test.
+**Cập nhật:** 19/12/2026
+**Phạm vi:** Username đăng nhập, menu tài khoản, hồ sơ chỉnh từng trường, quản lý/xác minh email, khôi phục/đổi mật khẩu, hiện/ẩn mật khẩu và icon Font Awesome.
+
+Email development mặc định vẫn dùng hộp thư giả. Khi cấu hình SMTP, Nodemailer gửi email xác minh/khôi phục thật; SMTP chưa được cấu hình hoặc kiểm thử bằng thông tin tài khoản người dùng trong lần cập nhật này.
 
 ## Phương pháp
 
@@ -11,24 +13,27 @@
 
 ## Kết quả
 
-- **10 kịch bản UI đạt** (5 test UI lưu trong workspace, 5 luồng tương tác bổ sung chạy tạm).
-- **4 test API client đạt.**
-- **3 test API integration đạt** khi chạy riêng. Chạy đồng thời ban đầu bị timeout khởi động API; chạy lại riêng thì qua.
+- **12 test UI đạt** trong 4 file test; gồm email bắt buộc khi đăng ký, không tạo phiên trước xác minh, chuyển ngay sang đăng nhập và không hiện Unauthorized khi API logout từ chối, xóa hồ sơ phía client, đăng nhập bằng email hoặc username, chỉnh riêng từng trường, xác nhận mật khẩu và nút hiện/ẩn có nhãn truy cập được.
+- **2 test API unit và 3 test integration đạt.** Integration chạy tuần tự để tránh hai Nest API cạnh tranh tài nguyên khởi động.
+- **Build, lint, format check đạt.** Kiểm thử tích hợp đăng ký/xác minh/session chạy trên MongoDB test riêng; không đụng dữ liệu `fanverse_dev`.
 
 ### Kiểm tra lỗi tên hiển thị/email
 
-Đã gửi yêu cầu cập nhật `displayName` từ **Fan One** thành **Fan Updated** qua API thật, sau đó kiểm tra cả response lẫn document MongoDB:
+Đã chạy đăng ký, xác minh email lần đầu, đổi email, xác minh lại email và cập nhật `displayName` từ **Fan One** thành **Fan Updated** qua API thật trên database test tạm:
 
 - `displayName` đổi thành `Fan Updated`.
-- `email` vẫn là email đăng ký ban đầu.
-- Payload từ UI chỉ gồm `displayName`, `username`, `bio`; không gửi trường `email`.
+- `email` được gán/chuyển sang địa chỉ mới chỉ sau khi tiêu thụ token xác minh một lần.
+- Payload từ UI chỉ gồm trường hồ sơ đang chỉnh sửa (`displayName`, `username` hoặc `bio`); không gửi `email` trong request cập nhật hồ sơ. Email được quản lý riêng và cần xác minh trước khi dùng khôi phục tài khoản.
 
-**Chưa tái hiện được việc lưu hồ sơ ghi tên hiển thị vào email trong mã hiện tại.** Email trong form là trường chỉ đọc; backend profile DTO không cho phép cập nhật email. Ảnh cho thấy hai giá trị đang giống nhau, nhưng chưa đủ để xác định chúng đã bị ghi đè khi bấm lưu hay vốn đã giống nhau trước đó.
+**Không có đường ghi email qua thao tác lưu hồ sơ.** Email được đổi riêng qua endpoint yêu cầu xác minh; token sai/hết hạn/đã dùng bị từ chối.
 
 ## Kiểm tra hồi quy đã bổ sung
 
 - UI test kiểm tra payload hồ sơ giữ đúng key/value và không gửi email: [auth-page.test.tsx](../../apps/web/src/pages/auth-page.test.tsx).
-- API integration test kiểm tra response và document MongoDB giữ nguyên email sau khi đổi tên: [auth.integration.test.mjs](../../apps/api/test/auth.integration.test.mjs).
+- API integration test kiểm tra username/email đăng nhập, chặn email trùng khi xác minh, email xác minh một lần, đổi email, profile và document MongoDB: [auth.integration.test.mjs](../../apps/api/test/auth.integration.test.mjs).
+- Database `fanverse_dev` được kiểm tra chỉ đọc sau thay đổi: 1 user, 0 thiếu username; unique index `uq_users_username` tồn tại. Email hiện có nhưng thiếu `emailVerifiedAt` nên được xem là chưa xác minh; giá trị tài khoản không bị sửa trong lần rà soát.
+- Icon Font Awesome được dùng cho đăng nhập/đăng xuất, hiện/ẩn mật khẩu, sửa/lưu/hủy; nhãn text và aria-label được giữ lại.
+- Đăng ký yêu cầu email và không cấp session cho đến khi email được xác minh. Tài khoản legacy thiếu email có cảnh báo đỏ trong hồ sơ/cài đặt email; trang khôi phục mật khẩu giải thích email cần được xác minh.
 
 ## Giới hạn còn lại
 

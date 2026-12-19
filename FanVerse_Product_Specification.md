@@ -72,10 +72,11 @@ Admin có thể tạo trang trực tiếp. Người dùng có thể gửi đề 
 
 ### Auth và hồ sơ (USR)
 
-- Đăng ký với định danh hợp lệ, kiểm tra trùng; đăng nhập/đăng xuất an toàn.
-- Email đăng ký là tùy chọn; người dùng đã đăng nhập có thể đổi mật khẩu sau khi xác thực mật khẩu hiện tại.
+- Đăng ký username duy nhất (3–30 ký tự chữ/số/`_`); đăng nhập bằng username hoặc email đã xác minh. Username được tách khỏi tên hiển thị công khai và chỉnh sửa độc lập.
+- Email bắt buộc khi đăng ký và phải được xác minh bằng token một lần có hạn trước khi đăng nhập. Email đã xác minh được dùng để đăng nhập hoặc khôi phục tài khoản; người dùng có thể gửi lại xác minh bằng username. Tài khoản cũ chưa có email có thể bổ sung trong trang Quản lý email và nhận cảnh báo rõ ràng khi chưa cấu hình.
+- Người dùng đã đăng nhập có thể đổi mật khẩu sau khi xác thực mật khẩu hiện tại.
 - Mật khẩu phải có ít nhất 8 ký tự; giới hạn tối đa 256 ký tự.
-- Khôi phục mật khẩu dùng token một lần, lưu dạng hash, có thời hạn; phản hồi không tiết lộ tài khoản/email có tồn tại. Development dùng email adapter giả, không gửi email ra ngoài.
+- Khôi phục mật khẩu dùng token một lần, lưu dạng hash, có thời hạn; phản hồi không tiết lộ tài khoản/email có tồn tại. Nodemailer gửi qua SMTP khi được cấu hình; development không có SMTP dùng hộp thư giả cục bộ.
 - Admin đầu tiên chỉ được tạo bằng CLI bootstrap có điều kiện và audit; không có public Admin registration hay mật khẩu mặc định.
 - Xem/cập nhật tên hiển thị, ảnh đại diện, mô tả; đổi/khôi phục mật khẩu theo luồng không tiết lộ mật khẩu/token.
 - **Nghiệm thu:** lỗi đầu vào/trùng được báo rõ; mật khẩu không lưu dạng rõ; endpoint riêng tư từ chối user không xác thực; quyền không chỉ được thực thi bằng ẩn nút UI.
@@ -190,7 +191,7 @@ Quyết định sản phẩm và stack tại Mục 3–4, 7, 9 được coi là 
 
 1. Thời lượng idle/absolute của session sẽ được chốt trước Foundation.
 2. Chính sách ảnh do nghệ sĩ cung cấp: quyền sử dụng, lưu trữ, alt text và thời điểm xóa.
-3. Phương thức triển khai xác thực/khôi phục mật khẩu (email provider chưa chọn); không gửi email cho tới khi có tích hợp được xác nhận.
+3. Nodemailer gửi thư qua SMTP cấu hình bằng biến môi trường; không khóa vào một nhà cung cấp. Gmail cần App Password nếu dùng SMTP Gmail.
 
 ## 13. Definition of Done
 

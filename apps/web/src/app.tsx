@@ -9,6 +9,8 @@ import { getHealth } from './api/api-client';
 import { RootLayout } from './layouts/root-layout';
 import { FoundationPage } from './pages/foundation-page';
 import { AuthPage } from './pages/auth-page';
+import { EmailSettingsPage } from './pages/email-settings-page';
+import { EmailVerificationPage } from './pages/email-verification-page';
 
 const router = createBrowserRouter([
   {
@@ -22,7 +24,9 @@ const router = createBrowserRouter([
         errorElement: <FoundationErrorPage />,
       },
       { path: 'account', element: <AuthPage /> },
+      { path: 'account/email', element: <EmailSettingsPage /> },
       { path: 'reset-password', element: <AuthPage /> },
+      { path: 'verify-email', element: <EmailVerificationPage /> },
       { path: '*', element: <p className="text-slate-600">Không tìm thấy trang.</p> },
     ],
   },

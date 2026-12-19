@@ -29,7 +29,7 @@ describe('auth API client', () => {
         status: 200,
       }),
     );
-    await establishSession('/auth/login', { loginIdentifier: 'fan', password: 'secret' });
+    await establishSession('/auth/login', { identifier: 'fan', password: 'secret' });
     fetchMock.mockClear();
     fetchMock.mockResolvedValue(new Response('{}', { status: 200 }));
 

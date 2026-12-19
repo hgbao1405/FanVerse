@@ -29,11 +29,17 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/RegisterRequest' }
       responses:
-        '201':
-          description: Account created; session cookie and CSRF token are issued
+        '202':
+          description: Account created; verification email requested; no session is issued until verification
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/AuthSessionResponse' }
+              schema:
+                type: object
+                required: [user, delivery, message]
+                properties:
+                  user: { $ref: '#/components/schemas/UserProfile' }
+                  delivery: { type: string, enum: [smtp, fake] }
+                  message: { type: string }
         '400': { $ref: '#/components/responses/BadRequest' }
         '409': { $ref: '#/components/responses/Conflict' }
         '429': { $ref: '#/components/responses/RateLimited' }
@@ -41,7 +47,7 @@ paths:
     post:
       tags: [Auth]
       security: []
-      summary: Create a server-managed session
+      summary: Create a session using a username or verified email; Fans must verify any registered email first
       parameters:
         - $ref: '#/components/parameters/Origin'
       requestBody:
@@ -91,7 +97,7 @@ paths:
     post:
       tags: [Auth]
       security: []
-      summary: Request password recovery
+      summary: Request password recovery with a username or verified email
       parameters:
         - $ref: '#/components/parameters/Origin'
       requestBody:
@@ -100,11 +106,71 @@ paths:
           application/json:
             schema:
               type: object
-              required: [loginIdentifier]
+              required: [identifier]
               properties:
-                loginIdentifier: { type: string, maxLength: 254 }
+                identifier: { type: string, minLength: 3, maxLength: 254, description: Username or verified email }
       responses:
-        '202': { description: Generic response; does not disclose account existence. Development delivers through a local fake email adapter only. }
+        '202':
+          description: Generic response; does not disclose account existence. Delivery mode indicates SMTP or the development mailbox.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [delivery, message]
+                properties:
+                  delivery: { type: string, enum: [smtp, fake] }
+                  message: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /auth/email/verify:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Verify a pending account email with a one-time token
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              additionalProperties: false
+              properties:
+                token: { type: string, minLength: 32, maxLength: 128, writeOnly: true }
+      responses:
+        '204': { description: Email verified; token consumed atomically }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /auth/email/verification/resend:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Resend verification for a username's pending or legacy unverified email
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username]
+              additionalProperties: false
+              properties:
+                username: { type: string, minLength: 3, maxLength: 30, pattern: '^[A-Za-z0-9_]{3,30}$' }
+      responses:
+        '202':
+          description: Generic response regardless of account existence
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [delivery, message]
+                properties:
+                  delivery: { type: string, enum: [smtp, fake] }
+                  message: { type: string }
         '400': { $ref: '#/components/responses/BadRequest' }
         '429': { $ref: '#/components/responses/RateLimited' }
   /auth/password/reset:
@@ -179,6 +245,39 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AuthSessionResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /users/me/email:
+    put:
+      tags: [Users]
+      summary: Set or replace the pending sign-in and recovery email
+      security:
+        - sessionCookie: []
+          csrfToken: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              additionalProperties: false
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+      responses:
+        '202':
+          description: Verification email sent or written to the development fake mailbox
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [delivery, message]
+                properties:
+                  delivery: { type: string, enum: [smtp, fake] }
+                  message: { type: string }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
@@ -1030,11 +1129,11 @@ components:
               message: { type: string }
     RegisterRequest:
       type: object
-      required: [loginIdentifier, displayName, password]
+      required: [username, displayName, email, password]
       additionalProperties: false
       properties:
-        loginIdentifier: { type: string, minLength: 3, maxLength: 254 }
-        email: { type: [string, 'null'], format: email, maxLength: 254, description: Optional address for password recovery }
+        username: { type: string, minLength: 3, maxLength: 30, pattern: '^[A-Za-z0-9_]{3,30}$', description: Username used to sign in }
+        email: { type: string, format: email, maxLength: 254, description: Required; must be verified before Fan sign-in }
         displayName: { type: string, minLength: 1, maxLength: 80 }
         password: { type: string, minLength: 8, writeOnly: true }
     AuthSessionResponse:
@@ -1058,18 +1157,21 @@ components:
         moderatorUserId: { type: [string, 'null'], pattern: '^[0-9a-fA-F]{24}$', description: Null unassigns the report }
     LoginRequest:
       type: object
-      required: [loginIdentifier, password]
+      required: [identifier, password]
+      additionalProperties: false
       properties:
-        loginIdentifier: { type: string }
+        identifier: { type: string, minLength: 3, maxLength: 254, description: Username or verified email }
         password: { type: string, writeOnly: true }
     UserProfile:
       type: object
-      required: [id, displayName, globalRole, status]
+      required: [id, username, displayName, email, emailVerifiedAt, pendingEmail, globalRole, status]
       properties:
         id: { type: string }
+        username: { type: string, minLength: 3, maxLength: 30 }
         displayName: { type: string }
-        email: { type: [string, 'null'], format: email, description: Optional address used for recovery; only returned to the authenticated owner }
-        username: { type: [string, 'null'] }
+        email: { type: [string, 'null'], format: email, description: Verified recovery address; only returned to the authenticated owner }
+        emailVerifiedAt: { type: [string, 'null'], format: date-time }
+        pendingEmail: { type: [string, 'null'], format: email }
         avatarUrl: { type: [string, 'null'], format: uri }
         bio: { type: [string, 'null'], maxLength: 500 }
         globalRole: { type: string, enum: [FAN, MODERATOR, ADMIN] }
@@ -1080,7 +1182,7 @@ components:
       additionalProperties: false
       properties:
         displayName: { type: string, minLength: 1, maxLength: 80 }
-        username: { type: [string, 'null'], maxLength: 40 }
+        username: { type: string, minLength: 3, maxLength: 30, pattern: '^[A-Za-z0-9_]{3,30}$' }
         avatarMediaId: { type: [string, 'null'], pattern: '^[0-9a-fA-F]{24}$' }
         bio: { type: [string, 'null'], maxLength: 500 }
     Artist:

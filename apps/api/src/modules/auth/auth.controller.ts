@@ -14,8 +14,10 @@ import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
 import {
   ChangePasswordDto,
+  VerifyEmailDto,
   ForgotPasswordDto,
   LoginDto,
+  ResendEmailVerificationDto,
   RegisterDto,
   ResetPasswordDto,
 } from './auth.dto';
@@ -33,18 +35,24 @@ export class AuthController {
 
   @Post('register')
   @UseGuards(AuthRateLimitGuard)
-  @HttpCode(HttpStatus.CREATED)
-  async register(@Body() body: RegisterDto, @Res({ passthrough: true }) response: Response) {
-    const result = await this.auth.register(body);
-    setSessionCookie(response, result.secrets, this.config.settings.environment === 'production');
-    return { user: result.user, csrfToken: result.secrets.csrfToken };
+  @HttpCode(HttpStatus.ACCEPTED)
+  async register(@Body() body: RegisterDto, @Req() request: Request) {
+    const result = await this.auth.register(body, request.header('x-request-id') ?? 'unknown');
+    return {
+      user: result.user,
+      delivery: result.emailDelivery,
+      message:
+        result.emailDelivery === 'smtp'
+          ? 'Account created. Verify your email before signing in.'
+          : 'Account created. Verify the email link from the local development mailbox before signing in.',
+    };
   }
 
   @Post('login')
   @UseGuards(AuthRateLimitGuard)
   @HttpCode(HttpStatus.OK)
   async login(@Body() body: LoginDto, @Res({ passthrough: true }) response: Response) {
-    const result = await this.auth.login(body.loginIdentifier, body.password);
+    const result = await this.auth.login(body.identifier, body.password);
     setSessionCookie(response, result.secrets, this.config.settings.environment === 'production');
     return { user: result.user, csrfToken: result.secrets.csrfToken };
   }
@@ -72,8 +80,31 @@ export class AuthController {
   @UseGuards(AuthRateLimitGuard)
   @HttpCode(HttpStatus.ACCEPTED)
   async forgot(@Body() body: ForgotPasswordDto) {
-    await this.auth.requestPasswordReset(body.loginIdentifier);
-    return { message: 'If the account can be recovered, reset instructions will be sent.' };
+    const delivery = await this.auth.requestPasswordReset(body.identifier);
+    return {
+      delivery,
+      message:
+        delivery === 'smtp'
+          ? 'If the account can be recovered, reset instructions will be sent to its verified email.'
+          : 'If the account can be recovered, reset instructions will be written to the local development mailbox.',
+    };
+  }
+
+  @Post('email/verification/resend')
+  @UseGuards(AuthRateLimitGuard)
+  @HttpCode(HttpStatus.ACCEPTED)
+  async resendEmailVerification(@Body() body: ResendEmailVerificationDto, @Req() request: Request) {
+    const delivery = await this.auth.resendPendingEmailVerification(
+      body.username,
+      request.header('x-request-id') ?? 'unknown',
+    );
+    return {
+      delivery,
+      message:
+        delivery === 'smtp'
+          ? 'If the account has a pending email, a verification message will be sent.'
+          : 'If the account has a pending email, a verification link will be written to the local development mailbox.',
+    };
   }
 
   @Post('password/reset')
@@ -85,6 +116,13 @@ export class AuthController {
       body.newPassword,
       request.header('x-request-id') ?? 'unknown',
     );
+  }
+
+  @Post('email/verify')
+  @UseGuards(AuthRateLimitGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async verifyEmail(@Body() body: VerifyEmailDto, @Req() request: Request): Promise<void> {
+    await this.auth.verifyEmail(body.token, request.header('x-request-id') ?? 'unknown');
   }
 }
 

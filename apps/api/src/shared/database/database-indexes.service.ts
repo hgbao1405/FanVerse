@@ -16,6 +16,21 @@ const required: Array<{
     options: { unique: true },
   },
   {
+    collection: 'users',
+    key: { username: 1 },
+    name: 'uq_users_username',
+    options: { unique: true },
+  },
+  {
+    collection: 'users',
+    key: { email: 1 },
+    name: 'uq_users_verified_email',
+    options: {
+      unique: true,
+      partialFilterExpression: { email: { $type: 'string' }, emailVerifiedAt: { $type: 'date' } },
+    },
+  },
+  {
     collection: 'sessions',
     key: { tokenHash: 1 },
     name: 'uq_sessions_token_hash',
@@ -27,6 +42,17 @@ const required: Array<{
     key: { tokenHash: 1 },
     name: 'uq_password_reset_token_hash',
     options: { unique: true },
+  },
+  {
+    collection: 'email_verification_tokens',
+    key: { tokenHash: 1 },
+    name: 'uq_email_verification_token_hash',
+    options: { unique: true },
+  },
+  {
+    collection: 'email_verification_tokens',
+    key: { userId: 1, expiresAt: 1 },
+    name: 'ix_email_verification_user_expiry',
   },
   {
     collection: 'password_reset_tokens',

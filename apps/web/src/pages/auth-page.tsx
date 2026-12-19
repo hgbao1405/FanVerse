@@ -1,15 +1,36 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { apiRequest, establishSession, restoreSession, setCsrfToken } from '../api/auth-api';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import {
+  faEye,
+  faEyeSlash,
+  faFloppyDisk,
+  faPenToSquare,
+  faRightToBracket,
+  faPaperPlane,
+  faUserPlus,
+  faXmark,
+} from '@fortawesome/free-solid-svg-icons';
+import { Link } from 'react-router-dom';
+import {
+  apiRequest,
+  establishSession,
+  getCurrentUser,
+  setCsrfToken,
+  setCurrentUser,
+  subscribeToAuth,
+} from '../api/auth-api';
 import type { UserProfile } from '../api/auth-api';
 
-type Mode = 'login' | 'register' | 'forgot' | 'reset' | 'profile' | 'password';
+type Mode = 'login' | 'register' | 'forgot' | 'resend' | 'reset' | 'profile' | 'password';
 
 export function AuthPage() {
-  const [mode, setMode] = useState<Mode>(
-    location.pathname === '/reset-password' ? 'reset' : 'login',
+  const initialUser = getCurrentUser();
+  const [user, setUser] = useState<UserProfile | null>(initialUser);
+  const [mode, setMode] = useState<Mode>(() =>
+    initialUser ? 'profile' : location.pathname === '/reset-password' ? 'reset' : 'login',
   );
-  const [user, setUser] = useState<UserProfile | null>(null);
+  const hadAuthenticatedUser = useRef(Boolean(initialUser));
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -18,13 +39,18 @@ export function AuthPage() {
   );
 
   useEffect(() => {
-    void restoreSession()
-      .then((profile) => {
-        setUser(profile);
+    return subscribeToAuth((profile) => {
+      setUser(profile);
+      if (profile) {
+        hadAuthenticatedUser.current = true;
         setMode('profile');
-        setError('');
-      })
-      .catch(() => undefined);
+      } else if (hadAuthenticatedUser.current) {
+        hadAuthenticatedUser.current = false;
+        setMode('login');
+      }
+      setMessage('');
+      setError('');
+    });
   }, []);
 
   useEffect(() => {
@@ -41,26 +67,53 @@ export function AuthPage() {
     const value = (key: string) => String(form.get(key) ?? '');
     try {
       if (mode === 'login' || mode === 'register') {
-        const body =
-          mode === 'login'
-            ? { loginIdentifier: value('loginIdentifier'), password: value('password') }
-            : {
-                loginIdentifier: value('loginIdentifier'),
-                displayName: value('displayName'),
-                email: value('email') || undefined,
-                password: value('password'),
-              };
-        const result = await establishSession(`/auth/${mode}`, body);
-        setUser(result.user);
-        setMode('profile');
-        setMessage(mode === 'register' ? 'Tài khoản đã được tạo.' : 'Bạn đã đăng nhập.');
+        if (mode === 'login') {
+          const result = await establishSession('/auth/login', {
+            identifier: value('identifier'),
+            password: value('password'),
+          });
+          setUser(result.user);
+          setMode('profile');
+          setMessage('Bạn đã đăng nhập.');
+        } else {
+          const result = await apiRequest<{ delivery: 'smtp' | 'fake' }>('/auth/register', {
+            method: 'POST',
+            body: JSON.stringify({
+              username: value('username'),
+              displayName: value('displayName'),
+              email: value('email'),
+              password: value('password'),
+            }),
+          });
+          setMode('login');
+          setMessage(
+            result.delivery === 'smtp'
+              ? 'Tài khoản đã tạo. Hãy xác minh email trong hộp thư trước khi đăng nhập.'
+              : 'Tài khoản đã tạo. Hãy mở liên kết xác minh trong hộp thư giả của môi trường phát triển.',
+          );
+        }
       } else if (mode === 'forgot') {
-        await apiRequest('/auth/password/forgot', {
+        const result = await apiRequest<{ delivery: 'smtp' | 'fake' }>('/auth/password/forgot', {
           method: 'POST',
-          body: JSON.stringify({ loginIdentifier: value('loginIdentifier') }),
+          body: JSON.stringify({ identifier: value('identifier') }),
         });
         setMessage(
-          'Nếu tài khoản có thể khôi phục, hướng dẫn đã được ghi vào hộp thư giả trong môi trường phát triển.',
+          result.delivery === 'smtp'
+            ? 'Nếu tài khoản có thể khôi phục, hướng dẫn sẽ được gửi tới email đã xác minh.'
+            : 'Nếu tài khoản có thể khôi phục, hướng dẫn sẽ được ghi vào hộp thư giả trong môi trường phát triển.',
+        );
+      } else if (mode === 'resend') {
+        const result = await apiRequest<{ delivery: 'smtp' | 'fake' }>(
+          '/auth/email/verification/resend',
+          {
+            method: 'POST',
+            body: JSON.stringify({ username: value('username') }),
+          },
+        );
+        setMessage(
+          result.delivery === 'smtp'
+            ? 'Nếu tài khoản đang chờ xác minh, email sẽ được gửi tới địa chỉ đã đăng ký.'
+            : 'Nếu tài khoản đang chờ xác minh, liên kết sẽ được ghi vào hộp thư giả trong môi trường phát triển.',
         );
       } else if (mode === 'reset') {
         if (value('newPassword') !== value('confirmNewPassword')) {
@@ -84,6 +137,7 @@ export function AuthPage() {
           }),
         });
         setUser(updated);
+        setCurrentUser(updated);
         setMessage('Hồ sơ đã được cập nhật.');
       } else {
         if (value('newPassword') !== value('confirmNewPassword')) {
@@ -110,23 +164,21 @@ export function AuthPage() {
     }
   }
 
-  async function logout() {
-    setError('');
-    try {
-      await apiRequest('/auth/logout', { method: 'POST' });
-      setCsrfToken(null);
-      setUser(null);
-      setMode('login');
-      setMessage('Bạn đã đăng xuất.');
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Đăng xuất thất bại.');
-    }
+  async function saveProfileField(field: 'displayName' | 'username' | 'bio', value: string) {
+    const updated = await apiRequest<UserProfile>('/users/me', {
+      method: 'PATCH',
+      body: JSON.stringify({ [field]: value }),
+    });
+    setUser(updated);
+    setCurrentUser(updated);
+    setMessage('Đã lưu thay đổi.');
   }
 
   const title: Record<Mode, string> = {
     login: 'Chào mừng trở lại',
     register: 'Tạo tài khoản FanVerse',
     forgot: 'Khôi phục mật khẩu',
+    resend: 'Gửi lại email xác minh',
     reset: 'Đặt mật khẩu mới',
     profile: 'Hồ sơ của bạn',
     password: 'Đổi mật khẩu',
@@ -154,14 +206,6 @@ export function AuthPage() {
             <p className="text-sm font-bold text-violet-700">TÀI KHOẢN</p>
             <h2 className="mt-1 text-2xl font-black">{title[mode]}</h2>
           </div>
-          {user && (
-            <button
-              className="text-sm font-semibold text-slate-500 underline"
-              onClick={() => void logout()}
-            >
-              Đăng xuất
-            </button>
-          )}
         </div>
         {message && (
           <p role="status" className="mt-5 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800">
@@ -174,55 +218,104 @@ export function AuthPage() {
           </p>
         )}
         {mode === 'profile' && user ? (
-          <form onSubmit={submit} className="mt-6 space-y-4">
-            <Field
+          <div className="mt-6 space-y-5">
+            <EditableProfileField
               label="Tên hiển thị"
-              name="displayName"
-              required
-              defaultValue={user.displayName}
+              value={user.displayName}
+              onSave={(value) => saveProfileField('displayName', value)}
+              onError={(reason) => setError(reason)}
+              maxLength={80}
             />
-            <Field
-              label="Tên người dùng"
-              name="username"
-              defaultValue={user.username ?? ''}
-              placeholder="vd: minhfan"
+            <EditableProfileField
+              label="Username · dùng để đăng nhập"
+              value={user.username}
+              onSave={(value) => saveProfileField('username', value)}
+              onError={(reason) => setError(reason)}
+              maxLength={30}
+              minLength={3}
+              username
             />
-            <Field
-              label="Email"
-              name="email"
-              type="email"
-              defaultValue={user.email ?? ''}
-              disabled
+            <section className="rounded-xl border border-slate-200 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold">Email</h3>
+                  <p className="mt-1 text-sm text-slate-600">
+                    {user.email ?? user.pendingEmail ?? 'Chưa thêm email'}
+                  </p>
+                </div>
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-bold ${user.emailVerifiedAt ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}
+                >
+                  {user.emailVerifiedAt ? 'Đã xác minh' : 'Chưa xác minh'}
+                </span>
+              </div>
+              <Link
+                className="mt-3 inline-block text-sm font-bold text-violet-700 underline"
+                to="/account/email"
+              >
+                Quản lý email
+              </Link>
+              {!user.email && !user.pendingEmail && (
+                <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">
+                  Tài khoản chưa có email. Hãy thêm email và xác minh để có thể khôi phục mật khẩu.
+                </p>
+              )}
+              {!user.emailVerifiedAt && (user.pendingEmail || user.email) && (
+                <p role="alert" className="mt-3 rounded-lg bg-rose-50 p-3 text-sm text-rose-800">
+                  Email chưa được xác minh. Hãy xác minh để đăng nhập bằng email và nhận hướng dẫn
+                  khôi phục mật khẩu.
+                </p>
+              )}
+            </section>
+            <EditableProfileField
+              label="Giới thiệu"
+              value={user.bio ?? ''}
+              onSave={(value) => saveProfileField('bio', value)}
+              onError={(reason) => setError(reason)}
+              maxLength={500}
+              multiline
             />
-            <label className="block text-sm font-semibold">
-              Giới thiệu
-              <textarea
-                name="bio"
-                maxLength={500}
-                defaultValue={user.bio ?? ''}
-                className="mt-1 min-h-24 w-full rounded-xl border border-slate-200 px-4 py-3 font-normal"
-              />
-            </label>
             <p className="text-xs text-slate-500">Vai trò: {user.globalRole}</p>
-            <Submit busy={busy}>Lưu hồ sơ</Submit>
-          </form>
+            <button
+              className="text-sm font-bold text-violet-700 underline"
+              onClick={() => setMode('password')}
+            >
+              Đổi mật khẩu
+            </button>
+          </div>
         ) : (
           <form onSubmit={submit} className="mt-6 space-y-4">
             {(mode === 'login' || mode === 'register' || mode === 'forgot') && (
               <Field
-                label="Tên đăng nhập hoặc email"
-                name="loginIdentifier"
+                label={
+                  mode === 'forgot'
+                    ? 'Email hoặc username'
+                    : mode === 'login'
+                      ? 'Email hoặc username'
+                      : 'Username'
+                }
+                name={mode === 'register' ? 'username' : 'identifier'}
                 required
                 autoComplete="username"
               />
+            )}
+            {mode === 'forgot' && (
+              <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
+                Chỉ tài khoản có email đã xác minh mới nhận được liên kết khôi phục. Nếu chưa xác
+                minh, hãy dùng “Chưa nhận email xác minh?”.
+              </p>
+            )}
+            {mode === 'resend' && (
+              <Field label="Username" name="username" required autoComplete="username" />
             )}
             {mode === 'register' && (
               <>
                 <Field label="Tên hiển thị" name="displayName" required />
                 <Field
-                  label="Email (không bắt buộc)"
+                  label="Email · bắt buộc xác minh để đăng nhập"
                   name="email"
                   type="email"
+                  required
                   autoComplete="email"
                 />
               </>
@@ -268,35 +361,161 @@ export function AuthPage() {
             {mode === 'reset' && !resetToken && (
               <Field label="Mã khôi phục" name="token" required />
             )}
-            <Submit busy={busy}>
+            <Submit
+              busy={busy}
+              icon={
+                mode === 'login'
+                  ? faRightToBracket
+                  : mode === 'register'
+                    ? faUserPlus
+                    : faPaperPlane
+              }
+            >
               {mode === 'login'
                 ? 'Đăng nhập'
                 : mode === 'register'
                   ? 'Tạo tài khoản'
                   : mode === 'forgot'
                     ? 'Gửi hướng dẫn'
-                    : mode === 'reset'
-                      ? 'Đặt lại mật khẩu'
-                      : 'Cập nhật mật khẩu'}
+                    : mode === 'resend'
+                      ? 'Gửi lại email xác minh'
+                      : mode === 'reset'
+                        ? 'Đặt lại mật khẩu'
+                        : 'Cập nhật mật khẩu'}
             </Submit>
           </form>
         )}
         <div className="mt-6 flex flex-wrap gap-x-4 gap-y-2 text-sm font-semibold text-violet-700">
-          {user && mode === 'profile' ? (
-            <button onClick={() => setMode('password')}>Đổi mật khẩu</button>
-          ) : null}
-          {mode !== 'login' && !user && <button onClick={() => setMode('login')}>Đăng nhập</button>}
+          {mode !== 'login' && !user && (
+            <button onClick={() => setMode('login')}>
+              <FontAwesomeIcon icon={faRightToBracket} aria-hidden="true" className="mr-2" />
+              Đăng nhập
+            </button>
+          )}
           {mode !== 'register' && !user && (
-            <button onClick={() => setMode('register')}>Tạo tài khoản</button>
+            <button onClick={() => setMode('register')}>
+              <FontAwesomeIcon icon={faUserPlus} aria-hidden="true" className="mr-2" />
+              Tạo tài khoản
+            </button>
           )}
           {mode !== 'forgot' && mode === 'login' && (
             <button onClick={() => setMode('forgot')}>Quên mật khẩu?</button>
           )}
           {mode === 'forgot' && (
-            <button onClick={() => setMode('reset')}>Đã có mã khôi phục</button>
+            <>
+              <button onClick={() => setMode('reset')}>Đã có mã khôi phục</button>
+              <button onClick={() => setMode('resend')}>Chưa nhận email xác minh?</button>
+            </>
           )}
+          {mode === 'login' && (
+            <button onClick={() => setMode('resend')}>Chưa nhận email xác minh?</button>
+          )}
+          {mode === 'resend' && <button onClick={() => setMode('forgot')}>Quên mật khẩu?</button>}
         </div>
       </div>
+    </section>
+  );
+}
+
+function EditableProfileField(props: {
+  label: string;
+  value: string;
+  onSave: (value: string) => Promise<void>;
+  onError: (message: string) => void;
+  minLength?: number;
+  maxLength: number;
+  multiline?: boolean;
+  username?: boolean;
+}) {
+  const id = useId();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(props.value);
+  const [saving, setSaving] = useState(false);
+
+  async function save() {
+    setSaving(true);
+    props.onError('');
+    try {
+      await props.onSave(draft.trim());
+      setEditing(false);
+    } catch (reason) {
+      props.onError(reason instanceof Error ? reason.message : 'Không lưu được thay đổi.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="rounded-xl border border-slate-200 p-4">
+      <div className="flex items-center justify-between gap-3">
+        <label htmlFor={id} className="text-sm font-semibold">
+          {props.label}
+        </label>
+        {!editing && (
+          <button
+            type="button"
+            aria-label={`Sửa ${props.label}`}
+            className="text-sm font-bold text-violet-700 underline"
+            onClick={() => setEditing(true)}
+          >
+            <FontAwesomeIcon icon={faPenToSquare} aria-hidden="true" className="mr-2" />
+            Sửa
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <div className="mt-2 space-y-3">
+          {props.multiline ? (
+            <textarea
+              id={id}
+              value={draft}
+              maxLength={props.maxLength}
+              onChange={(event) => setDraft(event.currentTarget.value)}
+              className="min-h-24 w-full rounded-xl border border-slate-200 px-4 py-3 font-normal outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
+            />
+          ) : (
+            <input
+              id={id}
+              value={draft}
+              minLength={props.minLength}
+              maxLength={props.maxLength}
+              pattern={props.username ? '[A-Za-z0-9_]{3,30}' : undefined}
+              onChange={(event) => setDraft(event.currentTarget.value)}
+              className="w-full rounded-xl border border-slate-200 px-4 py-3 font-normal outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
+            />
+          )}
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100"
+              onClick={() => {
+                setDraft(props.value);
+                setEditing(false);
+              }}
+            >
+              <FontAwesomeIcon icon={faXmark} aria-hidden="true" className="mr-1" />
+              Hủy
+            </button>
+            {draft.trim() !== props.value && (
+              <button
+                type="button"
+                disabled={
+                  saving || (props.minLength !== undefined && draft.trim().length < props.minLength)
+                }
+                className="rounded-lg bg-violet-700 px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+                onClick={() => void save()}
+              >
+                <FontAwesomeIcon icon={faFloppyDisk} aria-hidden="true" className="mr-2" />
+                {saving ? 'Đang lưu…' : 'Lưu'}
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <p className="mt-2 min-h-6 break-words text-sm text-slate-700">
+          {props.value || 'Chưa thêm'}
+        </p>
+      )}
     </section>
   );
 }
@@ -335,6 +554,11 @@ function Field(props: {
             onClick={() => setPasswordVisible((visible) => !visible)}
             className="absolute inset-y-0 right-3 my-auto h-fit rounded px-2 py-1 text-xs font-bold text-violet-700 hover:bg-violet-50 focus-visible:outline-2 focus-visible:outline-violet-700"
           >
+            <FontAwesomeIcon
+              icon={passwordVisible ? faEyeSlash : faEye}
+              aria-hidden="true"
+              className="mr-1"
+            />
             {passwordVisible ? 'Ẩn' : 'Hiện'}
           </button>
         )}
@@ -343,13 +567,22 @@ function Field(props: {
   );
 }
 
-function Submit({ children, busy }: { children: string; busy: boolean }) {
+function Submit({
+  children,
+  busy,
+  icon,
+}: {
+  children: string;
+  busy: boolean;
+  icon: import('@fortawesome/fontawesome-svg-core').IconDefinition;
+}) {
   return (
     <button
       type="submit"
       disabled={busy}
       className="w-full rounded-xl bg-violet-700 px-4 py-3 font-bold text-white shadow-lg shadow-violet-200 transition hover:bg-violet-800 disabled:opacity-50"
     >
+      <FontAwesomeIcon icon={icon} aria-hidden="true" className="mr-2" />
       {busy ? 'Đang xử lý…' : children}
     </button>
   );

@@ -1,8 +1,18 @@
-import { Body, Controller, Get, Patch, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Patch,
+  Put,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { Types } from 'mongoose';
 import type { AuthenticatedRequest } from '../security/security.types';
-import { CsrfGuard, SessionAuthGuard } from '../security/security.guards';
-import { ProfilePatchDto } from '../auth/auth.dto';
+import { AuthRateLimitGuard, CsrfGuard, SessionAuthGuard } from '../security/security.guards';
+import { EmailVerificationRequestDto, ProfilePatchDto } from '../auth/auth.dto';
 import { AuthService } from '../auth/auth.service';
 import { UsersService } from './users.service';
 
@@ -32,5 +42,26 @@ export class UsersController {
       ...body,
       avatarMediaId,
     });
+  }
+
+  @Put('email')
+  @UseGuards(CsrfGuard, AuthRateLimitGuard)
+  @HttpCode(HttpStatus.ACCEPTED)
+  async requestEmailVerification(
+    @Req() request: AuthenticatedRequest,
+    @Body() body: EmailVerificationRequestDto,
+  ) {
+    const delivery = await this.auth.requestEmailVerification(
+      request.auth!.userId,
+      body.email,
+      request.header('x-request-id') ?? 'unknown',
+    );
+    return {
+      delivery,
+      message:
+        delivery === 'smtp'
+          ? 'Verification email sent.'
+          : 'Verification link written to the local development mailbox.',
+    };
   }
 }

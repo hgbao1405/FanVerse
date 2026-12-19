@@ -8,7 +8,8 @@
 
 | Collection/document | Dữ liệu và vòng đời | Embed / reference |
 |---|---|---|
-| users | Định danh đăng nhập, password hash, profile, global role/status | Collection riêng; normalized login identifier unique |
+| users | Username đăng nhập, email xác minh, display name, password hash, profile, global role/status | Collection riêng; normalized username unique; `loginIdentifier` được giữ tạm làm legacy alias |
+| email_verification_tokens | User, email chờ xác minh, token hash, expiry, consumed time | Collection riêng; token hash unique; raw token chỉ gửi qua email adapter giả |
 | sessions | Hash session secret/CSRF, user, idle + absolute expiry, lastSeenAt, revoked time | Collection riêng; index theo user và expiry |
 | password_reset_tokens | Owner, token hash, expiry, consumed time | Collection riêng; unique token hash; consumed cùng đổi password/revoke sessions trong transaction |
 | artists | Hồ sơ public, verification, avatar/cover media refs, fandom hiện hành, links | Links embed; media là reference |
@@ -67,7 +68,8 @@ Field names are persisted MongoDB fields. The complete required/query index cont
 
 | Collection | Index | Purpose |
 |---|---|---|
-| users | unique loginIdentifier | Registration/login race protection |
+| users | unique username; unique verified email (partial); unique legacy loginIdentifier | Registration/login race protection; email login is unambiguous; legacy field retained during transition |
+| email_verification_tokens | unique tokenHash; userId + expiresAt | One-time email verification lookup |
 | sessions | userId + expiresAt; unique tokenHash | Session lookup/revocation |
 | password_reset_tokens | userId + expiresAt; unique tokenHash | One-time password reset and expiration lookup |
 | artists | unique slug; stageName/name search indexes to validate search approach | Public profile and discovery |
@@ -86,7 +88,7 @@ Field names are persisted MongoDB fields. The complete required/query index cont
 | reports | status + createdAt; assignedModeratorId + status + createdAt; targetType + targetId + status | Admin/moderator queues and duplicate target lookup |
 | audit_events | targetType + targetId + createdAt; actorUserId + createdAt; unique partial action=ADMIN_BOOTSTRAPPED | Audit investigation and one-time Admin bootstrap guard |
 
-Optional unique fields need explicit null/missing semantics and partial indexes. Prefer required normalized loginIdentifier; do not assume optional email/username uniqueness. Text search/no-diacritic behavior must be checked against the selected MongoDB deployment; MVP can begin with normalized prefix search if acceptable.
+An account can sign in with username or verified email. A partial unique index on verified email keeps email login unambiguous; an address becomes eligible only after its one-time verification token is consumed. Existing email values without `emailVerifiedAt` are treated as unverified. Username is required, normalized, and unique. Text search/no-diacritic behavior must be checked against the selected MongoDB deployment; MVP can begin with normalized prefix search if acceptable.
 
 ## 4. Data invariants not guaranteed by foreign keys
 

@@ -6,6 +6,8 @@
 
 Phase 5 contract additions approved before Group 1: `password_reset_tokens`, optional `reports.assignedModeratorId`, and their index definitions. They are not backfilled or applied to unrelated/existing databases; local app work is scoped to the separate FanVerse development database.
 
+Group 1 identity changes add required unique `users.username`, keep the existing `loginIdentifier` unique index as a synchronized legacy alias, and add `emailVerifiedAt`/`pendingEmail` plus `email_verification_tokens`. A partial unique index applies to verified email only. Before applying identity indexes to any database, preflight missing/duplicate usernames and duplicate verified emails; stop on conflicts and do not invent usernames or rewrite user data. Existing email values without `emailVerifiedAt` remain unverified. The development app may create these declared indexes only in `fanverse_dev`; it does not backfill or rewrite account documents.
+
 ## Rules
 
 1. Keep persisted names and types explicit. Mongoose schema changes do not transform existing BSON documents.

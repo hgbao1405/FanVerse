@@ -18,8 +18,11 @@ const admin = await mongoose
 let owned = false;
 let child;
 
-async function request(path, { method = 'GET', body, cookie, csrf } = {}) {
-  const headers = { Origin: 'http://127.0.0.1:5173' };
+async function request(
+  path,
+  { method = 'GET', body, cookie, csrf, origin = 'http://127.0.0.1:5173' } = {},
+) {
+  const headers = { Origin: origin };
   if (body) headers['Content-Type'] = 'application/json';
   if (cookie) headers.Cookie = cookie;
   if (csrf) headers['X-CSRF-Token'] = csrf;
@@ -50,11 +53,17 @@ before(async () => {
       ...process.env,
       NODE_ENV: 'test',
       API_PORT: String(port),
-      WEB_ORIGIN: 'http://127.0.0.1:5173',
+      WEB_ORIGIN: 'http://127.0.0.1:5173,http://localhost:5173',
       MONGODB_URI: 'mongodb://127.0.0.1:27017/?replicaSet=rs0',
       MONGODB_DB: database,
       MONGODB_SERVER_SELECTION_TIMEOUT_MS: '5000',
       FAKE_EMAIL_DIR: mailbox,
+      SMTP_HOST: '',
+      SMTP_PORT: '',
+      SMTP_SECURE: '',
+      SMTP_USER: '',
+      SMTP_PASSWORD: '',
+      SMTP_FROM: '',
     },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
@@ -89,25 +98,128 @@ after(async () => {
 
 test('registration, profile, password reset, password change, and session revocation work', async () => {
   const credentials = {
-    loginIdentifier: `fan-${process.pid}`,
+    username: `fan${process.pid}`,
     email: `fan-${process.pid}@example.test`,
     displayName: 'Fan One',
     password: 'Minimum8',
   };
   const tooShort = await request('/auth/register', {
     method: 'POST',
-    body: { ...credentials, loginIdentifier: `short-${process.pid}`, password: 'Short7!' },
+    body: { ...credentials, username: `short${process.pid}`, password: 'Short7!' },
   });
   assert.equal(tooShort.status, 400);
+  const missingEmail = await request('/auth/register', {
+    method: 'POST',
+    body: {
+      username: `noemail${process.pid}`,
+      displayName: 'No Email',
+      password: 'Minimum8',
+    },
+  });
+  assert.equal(missingEmail.status, 400);
   const registration = await request('/auth/register', { method: 'POST', body: credentials });
-  assert.equal(registration.status, 201);
+  assert.equal(registration.status, 202);
   const auth = await registration.json();
   assert.equal(auth.user.displayName, 'Fan One');
-  const firstCookie = cookieOf(registration);
+  assert.equal(auth.user.username, credentials.username);
+  assert.equal(auth.user.email, null);
+  assert.equal(auth.user.pendingEmail, credentials.email);
+  assert.equal(auth.delivery, 'fake');
+  assert.equal(registration.headers.get('set-cookie'), null);
+  assert.equal(
+    (
+      await request('/auth/login', {
+        method: 'POST',
+        body: { identifier: credentials.username, password: credentials.password },
+      })
+    ).status,
+    401,
+  );
+  const verificationMessage = JSON.parse(
+    (await readFile(join(mailbox, 'outbox.jsonl'), 'utf8')).trim().split('\n')[0],
+  );
+  assert.equal(verificationMessage.type, 'EMAIL_VERIFICATION');
+  const verificationToken = new URL(verificationMessage.verificationUrl).searchParams.get('token');
+  assert.ok(verificationToken);
+  const verified = await request('/auth/email/verify', {
+    method: 'POST',
+    body: { token: verificationToken },
+  });
+  assert.equal(verified.status, 204);
+  assert.equal(
+    (await request('/auth/email/verify', { method: 'POST', body: { token: verificationToken } }))
+      .status,
+    400,
+  );
+  const emailLogin = await request('/auth/login', {
+    method: 'POST',
+    body: { identifier: credentials.username, password: credentials.password },
+  });
+  assert.equal(emailLogin.status, 200);
+  const loginResponse = await emailLogin.json();
+  const firstCookie = cookieOf(emailLogin);
+
+  const duplicateEmailRegistration = await request('/auth/register', {
+    method: 'POST',
+    body: {
+      username: `otherfan${process.pid}`,
+      email: credentials.email,
+      displayName: 'Another Fan',
+      password: 'AnotherPass8',
+    },
+  });
+  assert.equal(duplicateEmailRegistration.status, 202);
+  const duplicateEmailMessage = JSON.parse(
+    (await readFile(join(mailbox, 'outbox.jsonl'), 'utf8')).trim().split('\n').at(-1),
+  );
+  const duplicateEmailToken = new URL(duplicateEmailMessage.verificationUrl).searchParams.get(
+    'token',
+  );
+  assert.equal(
+    (await request('/auth/email/verify', { method: 'POST', body: { token: duplicateEmailToken } }))
+      .status,
+    409,
+  );
+  assert.equal(
+    (
+      await request('/auth/login', {
+        method: 'POST',
+        origin: 'http://localhost:5173',
+        body: { identifier: 'missing_account', password: 'NoSuchPassword' },
+      })
+    ).status,
+    401,
+  );
 
   const me = await request('/users/me', { cookie: firstCookie });
   assert.equal(me.status, 200);
   assert.equal((await me.json()).email, credentials.email);
+
+  const changeEmail = await request('/users/me/email', {
+    method: 'PUT',
+    cookie: firstCookie,
+    csrf: loginResponse.csrfToken,
+    body: { email: `changed-${process.pid}@example.test` },
+  });
+  assert.equal(changeEmail.status, 202);
+  const emailMessages = (await readFile(join(mailbox, 'outbox.jsonl'), 'utf8'))
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line));
+  const changedEmailMessage = emailMessages.at(-1);
+  assert.equal(changedEmailMessage.type, 'EMAIL_VERIFICATION');
+  const changedEmailToken = new URL(changedEmailMessage.verificationUrl).searchParams.get('token');
+  assert.ok(changedEmailToken);
+  assert.equal(
+    (await request('/auth/email/verify', { method: 'POST', body: { token: changedEmailToken } }))
+      .status,
+    204,
+  );
+  assert.equal((await request('/users/me', { cookie: firstCookie })).status, 200);
+  assert.equal(
+    (await (await request('/users/me', { cookie: firstCookie })).json()).email,
+    `changed-${process.pid}@example.test`,
+  );
 
   const badCsrf = await request('/users/me', {
     method: 'PATCH',
@@ -119,23 +231,23 @@ test('registration, profile, password reset, password change, and session revoca
   const update = await request('/users/me', {
     method: 'PATCH',
     cookie: firstCookie,
-    csrf: auth.csrfToken,
-    body: { displayName: 'Fan Updated', username: `fan${process.pid}`, bio: 'Music fan' },
+    csrf: loginResponse.csrfToken,
+    body: { displayName: 'Fan Updated', username: `updatedfan${process.pid}`, bio: 'Music fan' },
   });
   assert.equal(update.status, 200);
   const updatedProfile = await update.json();
   assert.equal(updatedProfile.displayName, 'Fan Updated');
-  assert.equal(updatedProfile.email, credentials.email);
+  assert.equal(updatedProfile.email, `changed-${process.pid}@example.test`);
   const storedUser = await admin
     .useDb(database)
     .collection('users')
-    .findOne({ loginIdentifier: credentials.loginIdentifier });
+    .findOne({ username: updatedProfile.username });
   assert.equal(storedUser.displayName, 'Fan Updated');
-  assert.equal(storedUser.email, credentials.email);
+  assert.equal(storedUser.email, `changed-${process.pid}@example.test`);
 
   const forgot = await request('/auth/password/forgot', {
     method: 'POST',
-    body: { loginIdentifier: credentials.email },
+    body: { identifier: `changed-${process.pid}@example.test` },
   });
   assert.equal(forgot.status, 202);
   const message = JSON.parse(
@@ -162,7 +274,7 @@ test('registration, profile, password reset, password change, and session revoca
     (
       await request('/auth/login', {
         method: 'POST',
-        body: { loginIdentifier: credentials.loginIdentifier, password: credentials.password },
+        body: { identifier: credentials.username, password: credentials.password },
       })
     ).status,
     401,
@@ -170,7 +282,7 @@ test('registration, profile, password reset, password change, and session revoca
 
   const login = await request('/auth/login', {
     method: 'POST',
-    body: { loginIdentifier: credentials.email, password: 'ReplacementPassword!456' },
+    body: { identifier: updatedProfile.username, password: 'ReplacementPassword!456' },
   });
   assert.equal(login.status, 200);
   const loginBody = await login.json();
@@ -202,7 +314,7 @@ test('registration, profile, password reset, password change, and session revoca
     MONGODB_URI: 'mongodb://127.0.0.1:27017/?replicaSet=rs0',
     MONGODB_DB: database,
     MONGODB_SERVER_SELECTION_TIMEOUT_MS: '5000',
-    FANVERSE_BOOTSTRAP_LOGIN: `admin-${process.pid}@example.test`,
+    FANVERSE_BOOTSTRAP_USERNAME: `admin${process.pid}`,
     FANVERSE_BOOTSTRAP_DISPLAY_NAME: 'Test Admin',
     FANVERSE_BOOTSTRAP_PASSWORD: 'AdminTestPassword!123',
   };
@@ -216,7 +328,7 @@ test('registration, profile, password reset, password change, and session revoca
   const adminDocument = await admin
     .useDb(database)
     .collection('users')
-    .findOne({ loginIdentifier: bootstrapEnv.FANVERSE_BOOTSTRAP_LOGIN });
+    .findOne({ username: bootstrapEnv.FANVERSE_BOOTSTRAP_USERNAME });
   assert.notEqual(adminDocument.passwordHash, bootstrapEnv.FANVERSE_BOOTSTRAP_PASSWORD);
   assert.match(adminDocument.passwordHash, /^scrypt\$/);
   assert.equal(
@@ -236,7 +348,7 @@ test('registration, profile, password reset, password change, and session revoca
   const adminLogin = await request('/auth/login', {
     method: 'POST',
     body: {
-      loginIdentifier: bootstrapEnv.FANVERSE_BOOTSTRAP_LOGIN,
+      identifier: bootstrapEnv.FANVERSE_BOOTSTRAP_USERNAME,
       password: bootstrapEnv.FANVERSE_BOOTSTRAP_PASSWORD,
     },
   });
@@ -245,7 +357,7 @@ test('registration, profile, password reset, password change, and session revoca
   const publicAdminRegistration = await request('/auth/register', {
     method: 'POST',
     body: {
-      loginIdentifier: 'self-admin@example.test',
+      username: 'self_admin',
       displayName: 'Self Admin',
       password: 'PublicAdminPassword!123',
       globalRole: 'ADMIN',

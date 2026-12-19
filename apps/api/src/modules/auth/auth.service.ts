@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   UnauthorizedException,
@@ -12,16 +13,24 @@ import { UserProfile, UsersService, normalizeLoginIdentifier } from '../identity
 import { SessionSecrets, SessionService, hashSecret } from '../security/session.service';
 import { SessionPrincipal } from '../security/security.types';
 import { AppConfig } from '../../shared/config/app-config';
-import { FakeEmailService } from './fake-email.service';
+import { EmailDeliveryService } from './email-delivery.service';
+import type { EmailDeliveryMode } from './email-delivery.service';
 import { PASSWORD_RESET_MODEL, PasswordResetRecord } from './password-reset.schema';
 import { PasswordHasher } from './password-hasher.service';
 import { ChangePasswordDto, RegisterDto } from './auth.dto';
+import { EMAIL_VERIFICATION_MODEL, EmailVerificationRecord } from './email-verification.schema';
 
 const RESET_TOKEN_LIFETIME_MS = 30 * 60 * 1000;
+const EMAIL_VERIFICATION_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 export interface AuthResult {
   user: UserProfile;
   secrets: SessionSecrets;
+}
+
+export interface RegisterResult {
+  user: UserProfile;
+  emailDelivery: EmailDeliveryMode;
 }
 
 @Injectable()
@@ -29,33 +38,38 @@ export class AuthService {
   constructor(
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(PASSWORD_RESET_MODEL) private readonly resetTokens: Model<PasswordResetRecord>,
+    @InjectModel(EMAIL_VERIFICATION_MODEL)
+    private readonly emailVerificationTokens: Model<EmailVerificationRecord>,
     private readonly users: UsersService,
     private readonly sessions: SessionService,
     private readonly hasher: PasswordHasher,
-    private readonly fakeEmail: FakeEmailService,
+    private readonly emailDelivery: EmailDeliveryService,
     private readonly audit: AuditService,
     private readonly config: AppConfig,
   ) {}
 
-  async register(input: RegisterDto): Promise<AuthResult> {
+  async register(input: RegisterDto, requestId: string): Promise<RegisterResult> {
     const user = await this.users.create({
-      loginIdentifier: input.loginIdentifier,
-      email: input.email ?? (input.loginIdentifier.includes('@') ? input.loginIdentifier : null),
+      username: input.username,
+      email: input.email,
       displayName: input.displayName,
       passwordHash: await this.hasher.hash(input.password),
     });
-    const secrets = await this.sessions.create(user._id);
-    return { user: this.users.profile(user), secrets };
+    const emailDelivery = await this.requestEmailVerification(user._id, input.email, requestId);
+    return { user: this.users.profile(user), emailDelivery };
   }
 
-  async login(loginIdentifier: string, password: string): Promise<AuthResult> {
-    const user = await this.users.findCredential(loginIdentifier);
+  async login(identifier: string, password: string): Promise<AuthResult> {
+    const user = await this.users.findCredential(identifier);
     if (
       !user ||
       user.status !== 'ACTIVE' ||
+      (user.globalRole === 'FAN' &&
+        Boolean(user.email || user.pendingEmail) &&
+        !user.emailVerifiedAt) ||
       !(await this.hasher.verify(password, user.passwordHash))
     ) {
-      throw new UnauthorizedException('Login identifier or password is incorrect.');
+      throw new UnauthorizedException('Email, username, or password is incorrect.');
     }
     const secrets = await this.sessions.create(user._id);
     return { user: this.users.profile(user), secrets };
@@ -77,9 +91,11 @@ export class AuthService {
     return token;
   }
 
-  async requestPasswordReset(loginIdentifier: string): Promise<void> {
-    const user = await this.users.findCredential(normalizeLoginIdentifier(loginIdentifier));
-    if (!user || user.status !== 'ACTIVE' || !user.email) return;
+  async requestPasswordReset(identifier: string): Promise<EmailDeliveryMode> {
+    const user = await this.users.findCredential(normalizeLoginIdentifier(identifier));
+    if (!user || user.status !== 'ACTIVE' || !user.email || !user.emailVerifiedAt) {
+      return this.emailDelivery.mode;
+    }
 
     const token = randomBytes(32).toString('base64url');
     const tokenHash = hashSecret(token);
@@ -109,7 +125,119 @@ export class AuthService {
 
     const resetUrl = new URL('/reset-password', this.config.settings.webOrigins[0]);
     resetUrl.searchParams.set('token', token);
-    await this.fakeEmail.sendPasswordReset(user.email, resetUrl.toString());
+    return this.emailDelivery.sendPasswordReset(user.email, resetUrl.toString());
+  }
+
+  async resendPendingEmailVerification(
+    username: string,
+    requestId: string,
+  ): Promise<EmailDeliveryMode> {
+    const user = await this.users.findActiveByUsername(username);
+    const unverifiedLegacyEmail = user && !user.emailVerifiedAt ? user.email : null;
+    const email = user?.pendingEmail ?? unverifiedLegacyEmail;
+    if (!user || !email) return this.emailDelivery.mode;
+    return this.requestEmailVerification(user._id, email, requestId);
+  }
+
+  async requestEmailVerification(
+    userId: import('mongoose').Types.ObjectId,
+    emailAddress: string,
+    requestId: string,
+  ): Promise<EmailDeliveryMode> {
+    const email = emailAddress.trim().toLowerCase();
+    const token = randomBytes(32).toString('base64url');
+    const tokenHash = hashSecret(token);
+    const session = await this.connection.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const changed = await this.users.setPendingEmail(userId, email, session);
+        if (!changed) throw new UnauthorizedException('The account is no longer active.');
+        await this.emailVerificationTokens.updateMany(
+          { userId, consumedAt: null },
+          { $set: { consumedAt: new Date() } },
+          { session },
+        );
+        await this.emailVerificationTokens.create(
+          [
+            {
+              userId,
+              email,
+              tokenHash,
+              expiresAt: new Date(Date.now() + EMAIL_VERIFICATION_LIFETIME_MS),
+              consumedAt: null,
+            },
+          ],
+          { session },
+        );
+        await this.audit.record(
+          {
+            actorUserId: userId,
+            action: 'EMAIL_VERIFICATION_REQUESTED',
+            targetType: 'USER',
+            targetId: userId,
+            outcome: 'SUCCESS',
+            requestId,
+          },
+          session,
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+    const verificationUrl = new URL('/verify-email', this.config.settings.webOrigins[0]);
+    verificationUrl.searchParams.set('token', token);
+    return this.emailDelivery.sendEmailVerification(email, verificationUrl.toString());
+  }
+
+  async verifyEmail(token: string, requestId: string): Promise<void> {
+    const tokenHash = hashSecret(token);
+    const session = await this.connection.startSession();
+    try {
+      await session.withTransaction(async () => {
+        const now = new Date();
+        const verification = await this.emailVerificationTokens
+          .findOne({ tokenHash, consumedAt: null, expiresAt: { $gt: now } })
+          .session(session)
+          .lean<EmailVerificationRecord>()
+          .exec();
+        if (!verification)
+          throw new BadRequestException('The verification link is invalid or expired.');
+        const consumed = await this.emailVerificationTokens.updateOne(
+          { _id: verification._id, consumedAt: null, expiresAt: { $gt: now } },
+          { $set: { consumedAt: now } },
+          { session },
+        );
+        if (consumed.modifiedCount !== 1)
+          throw new BadRequestException('The verification link is invalid or expired.');
+        const confirmed = await this.users.confirmPendingEmail(
+          verification.userId,
+          verification.email,
+          now,
+          session,
+        );
+        if (!confirmed) throw new BadRequestException('The email request is no longer current.');
+        await this.audit.record(
+          {
+            actorUserId: verification.userId,
+            action: 'EMAIL_VERIFIED',
+            targetType: 'USER',
+            targetId: verification.userId,
+            outcome: 'SUCCESS',
+            requestId,
+          },
+          session,
+        );
+      });
+    } catch (error) {
+      if (isDuplicateKey(error)) {
+        throw new ConflictException(
+          'That verified email is already associated with another account.',
+        );
+      }
+      throw error;
+    } finally {
+      await session.endSession();
+    }
   }
 
   async resetPassword(token: string, newPassword: string, requestId: string): Promise<void> {
@@ -209,4 +337,8 @@ function constantTimeHashMatch(expectedHex: string, actualHex: string): boolean 
   const expected = Buffer.from(expectedHex, 'hex');
   const actual = Buffer.from(actualHex, 'hex');
   return expected.length === actual.length && timingSafeEqual(expected, actual);
+}
+
+function isDuplicateKey(error: unknown): error is { code: number } {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 11000;
 }

@@ -49,13 +49,11 @@ async function main(): Promise<void> {
       'Admin bootstrap is limited to the FanVerse development database or an isolated Group 1 test database.',
     );
   }
-  const loginIdentifier = process.env.FANVERSE_BOOTSTRAP_LOGIN?.trim()
-    .normalize('NFKC')
-    .toLowerCase();
+  const username = process.env.FANVERSE_BOOTSTRAP_USERNAME?.trim().normalize('NFKC').toLowerCase();
   const displayName = process.env.FANVERSE_BOOTSTRAP_DISPLAY_NAME?.trim();
-  if (!loginIdentifier || loginIdentifier.length < 3 || !displayName || displayName.length > 80) {
+  if (!username || !/^[a-z0-9_]{3,30}$/.test(username) || !displayName || displayName.length > 80) {
     throw new Error(
-      'Set FANVERSE_BOOTSTRAP_LOGIN and FANVERSE_BOOTSTRAP_DISPLAY_NAME for this command.',
+      'Set FANVERSE_BOOTSTRAP_USERNAME and FANVERSE_BOOTSTRAP_DISPLAY_NAME for this command.',
     );
   }
   const password = permittedTest
@@ -83,15 +81,17 @@ async function main(): Promise<void> {
     await Audit.createIndexes();
     if (await User.exists({ globalRole: GlobalRole.ADMIN }))
       throw new Error('An Admin already exists; bootstrap is one-time only.');
-    if (await User.exists({ loginIdentifier }))
-      throw new Error('That login identifier is already in use.');
+    if (await User.exists({ username })) throw new Error('That username is already in use.');
     const passwordHash = await new PasswordHasher().hash(password);
     await session.withTransaction(async () => {
       const [admin] = await User.create(
         [
           {
-            loginIdentifier,
-            email: loginIdentifier.includes('@') ? loginIdentifier : null,
+            loginIdentifier: username,
+            username,
+            email: null,
+            emailVerifiedAt: null,
+            pendingEmail: null,
             displayName,
             passwordHash,
             globalRole: GlobalRole.ADMIN,

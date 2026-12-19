@@ -8,7 +8,7 @@
     "start": "node --env-file=../../.env dist/main.js",
     "bootstrap:admin": "node --env-file=../../.env dist/cli/bootstrap-admin.js",
     "test": "jest --config jest.config.cjs --runInBand",
-    "test:integration": "npm run build && node --test test/health.integration.test.mjs test/auth.integration.test.mjs"
+    "test:integration": "npm run build && node --test --test-concurrency=1 test/health.integration.test.mjs test/auth.integration.test.mjs"
   },
   "dependencies": {
     "@nestjs/common": "12.6.3",
@@ -18,6 +18,7 @@
     "class-transformer": "0.5.1",
     "class-validator": "0.15.1",
     "mongoose": "9.13.4",
+    "nodemailer": "10.6.7",
     "reflect-metadata": "0.2.2",
     "rxjs": "7.8.2"
   },
