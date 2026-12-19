@@ -31,8 +31,11 @@ The backend validates its environment and MongoDB connection before accepting re
 
 - Registration creates Fan accounts only. Admin cannot be self-assigned through the public API.
 - Session credentials use an HttpOnly, SameSite=Lax cookie; write requests require the in-memory CSRF token and an allowed Origin.
-- Email is optional. In development, reset messages are written to `apps/api/.fake-mailbox/outbox.jsonl`; the reset token is hashed in MongoDB and is one-time, expiring, and never logged by the app. This fake mailbox is local only; no real email service is configured.
-- To create the first Admin, set `FANVERSE_BOOTSTRAP_LOGIN` and `FANVERSE_BOOTSTRAP_DISPLAY_NAME` in the current PowerShell session, then run `npm --workspace apps/api run bootstrap:admin`. The command is limited to `fanverse_dev` on `rs0`, asks for a masked password interactively, and can run only once.
+- Email is required at registration, and Fans must verify it before signing in. Legacy accounts without an email can add one in Account → Manage email. Development writes reset and verification links to `apps/api/.fake-mailbox/outbox.jsonl` until complete SMTP settings are added. With SMTP configured, Nodemailer sends them by email. Production requires SMTP settings. Reset tokens are hashed in MongoDB, single-use, expiring, and never logged.
+- Set `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, and `SMTP_PASSWORD` in the ignored `.env` file to enable SMTP; optionally set `SMTP_FROM`. For Gmail, turn on 2-Step Verification and create a Google App Password. Do not use your regular Google account password.
+- Gmail SMTP example: `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_SECURE=true`, `SMTP_USER=your-address@gmail.com`, `SMTP_PASSWORD=your-app-password`, `SMTP_FROM=FanVerse <your-address@gmail.com>`. Restart the API after editing `.env`.
+- Sign-in accepts a unique username or a verified email; the public display name is separate. Email becomes eligible for sign-in and recovery only after verification. Manage it at **Tài khoản → Quản lý email**; resend a pending verification from the sign-in page using the account username. The page reports whether Nodemailer sent the email or it was written to the development mailbox.
+- To create the first Admin, set `FANVERSE_BOOTSTRAP_USERNAME` and `FANVERSE_BOOTSTRAP_DISPLAY_NAME` in the current PowerShell session, then run `npm --workspace apps/api run bootstrap:admin`. The command is limited to `fanverse_dev` on `rs0`, asks for a masked password interactively, and can run only once.
 
 ## Quality checks
 

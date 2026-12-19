@@ -342,14 +342,14 @@ Sau khi bắt đầu, phương án không chỉnh sửa. Xem trước thể hi�
 
 ### 5.2 Auth và hồ sơ
 
-- Đăng ký/đăng nhập có nhãn trường, yêu cầu mật khẩu, lỗi định dạng; lỗi thông tin xác thực không tiết lộ tài khoản tồn tại.
+- Đăng ký yêu cầu username riêng (3–30 ký tự chữ/số/`_`) và email; tài khoản Fan phải xác minh email trước khi đăng nhập. Đăng nhập và quên mật khẩu nhận username hoặc email đã xác minh. Username tách khỏi tên hiển thị. Người dùng có thể yêu cầu gửi lại email xác minh bằng username. Sau đăng nhập, avatar mở menu hồ sơ, quản lý email và đăng xuất.
 - Mật khẩu mới dài tối thiểu 8 ký tự; có nút hiện/ẩn để người dùng kiểm tra nội dung trước khi gửi.
-- Email đăng ký tùy chọn để phục vụ khôi phục mật khẩu; không bắt buộc xác minh email trong MVP.
+- Email được quản lý ở trang Quản lý email; chỉ địa chỉ đã xác minh mới dùng đăng nhập hoặc khôi phục mật khẩu. Tài khoản cũ không có email nhận cảnh báo nổi bật và có thể thêm email trong trang này. Email xác minh là duy nhất, token xác minh dùng một lần và có thời hạn; SMTP gửi thư thật khi được cấu hình, Development không có SMTP dùng hộp thư giả.
 - Sau đăng nhập quay về URL/hành động ban đầu nếu an toàn; nếu không, về Bảng tin.
-- Đăng xuất có phản hồi rõ và trở về khu vực công khai.
+- Đăng xuất thu hồi phiên, xóa thông tin tài khoản và CSRF khỏi bộ nhớ phía trình duyệt, rồi đưa người dùng về màn hình đăng nhập.
 - Đổi mật khẩu yêu cầu phiên hợp lệ và mật khẩu hiện tại; sau đổi, thu hồi các phiên khác và xoay phiên hiện tại.
-- Hồ sơ có lưu/hủy, preview avatar, giới hạn upload và cảnh báo thay đổi chưa lưu.
-- Khôi phục mật khẩu dùng token một lần có hạn, chỉ lưu hash và không xác nhận email/tài khoản có tồn tại; token không hiển thị trong API/log. Development dùng email adapter giả cục bộ, không gửi email thật.
+- Hồ sơ hiển thị tên, username, email, giới thiệu riêng; mỗi trường hồ sơ có chế độ Sửa/Lưu/Hủy độc lập. Email có trạng thái xác minh và liên kết sang trang quản lý email.
+- Khôi phục mật khẩu dùng token một lần có hạn, chỉ lưu hash và không xác nhận email/tài khoản có tồn tại; token không hiển thị trong API/log. SMTP gửi thư thật khi được cấu hình; hộp thư giả là fallback cho Development.
 - Admin đầu tiên được cấp bằng CLI bootstrap riêng sau khi kiểm tra điều kiện; không có đăng ký Admin công khai hoặc mật khẩu mặc định.
 
 ### 5.3 Khám phá nghệ sĩ

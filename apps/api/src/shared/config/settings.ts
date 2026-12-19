@@ -8,6 +8,14 @@ export interface AppSettings {
   mongoUri: string;
   mongoDatabase: string;
   mongoServerSelectionTimeoutMs: number;
+  smtp: {
+    host: string;
+    port: number;
+    secure: boolean;
+    user: string;
+    password: string;
+    from: string;
+  } | null;
 }
 
 export function parseSettings(env: NodeJS.ProcessEnv): AppSettings {
@@ -39,7 +47,7 @@ export function parseSettings(env: NodeJS.ProcessEnv): AppSettings {
     throw new Error('MONGODB_DB must be 1–63 letters, numbers, underscores, or hyphens');
   }
 
-  const webOrigins = (env.WEB_ORIGIN ?? 'http://localhost:5173')
+  const webOrigins = (env.WEB_ORIGIN ?? 'http://127.0.0.1:5173,http://localhost:5173')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
@@ -54,6 +62,40 @@ export function parseSettings(env: NodeJS.ProcessEnv): AppSettings {
     }
   }
 
+  const smtpValues = {
+    host: env.SMTP_HOST?.trim() ?? '',
+    port: env.SMTP_PORT?.trim() ?? '',
+    secure: env.SMTP_SECURE?.trim() ?? '',
+    user: env.SMTP_USER?.trim() ?? '',
+    password: env.SMTP_PASSWORD ?? '',
+  };
+  const hasSmtpSetting = Object.values(smtpValues).some(Boolean) || Boolean(env.SMTP_FROM?.trim());
+  let smtp: AppSettings['smtp'] = null;
+  if (hasSmtpSetting) {
+    const missing = Object.entries(smtpValues)
+      .filter(([, value]) => !value)
+      .map(([name]) => `SMTP_${name.toUpperCase()}`);
+    if (missing.length) {
+      throw new Error(`SMTP configuration is incomplete: ${missing.join(', ')}`);
+    }
+    if (!['true', 'false'].includes(smtpValues.secure.toLowerCase())) {
+      throw new Error('SMTP_SECURE must be true or false');
+    }
+    const smtpPort = parseInteger(smtpValues.port, 'SMTP_PORT', 1, 65535);
+    const smtpFrom = env.SMTP_FROM?.trim() || smtpValues.user;
+    if (smtpFrom.length > 254) throw new Error('SMTP_FROM must be at most 254 characters');
+    smtp = {
+      host: smtpValues.host,
+      port: smtpPort,
+      secure: smtpValues.secure.toLowerCase() === 'true',
+      user: smtpValues.user,
+      password: smtpValues.password,
+      from: smtpFrom,
+    };
+  } else if (environment === 'production') {
+    throw new Error('SMTP configuration is required in production');
+  }
+
   return {
     environment: environment as RuntimeEnvironment,
     port,
@@ -62,6 +104,7 @@ export function parseSettings(env: NodeJS.ProcessEnv): AppSettings {
     mongoUri,
     mongoDatabase,
     mongoServerSelectionTimeoutMs: timeout,
+    smtp,
   };
 }
 

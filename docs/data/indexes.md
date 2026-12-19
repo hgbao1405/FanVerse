@@ -8,7 +8,10 @@
 
 | Collection | Keys / options | Purpose / precondition |
 |---|---|---|
-| `users` | `{ loginIdentifier: 1 }`, unique | Normalize before insert; required field. No unique email/username was present in the approved draft, so none is added here. |
+| `users` | `{ username: 1 }`, unique | Normalize lowercase; required login identity. Preflight existing records for missing/duplicate usernames before applying. |
+| `users` | `{ email: 1 }`, unique, partial filter `{ email: { $type: "string" }, emailVerifiedAt: { $type: "date" } }` | Ensures a verified email maps to one account. Before creation, scan for duplicate verified emails; pending/unverified emails are excluded. |
+| `users` | `{ loginIdentifier: 1 }`, unique | Legacy alias retained during transition; registration and username edits keep it in sync. |
+| `email_verification_tokens` | `{ tokenHash: 1 }`, unique | One-time email verification; raw token is never stored. |
 | `sessions` | `{ tokenHash: 1 }`, unique | Session token lookup/revocation. |
 | `password_reset_tokens` | `{ tokenHash: 1 }`, unique | One-time password reset token lookup; only token hashes are stored. |
 | `audit_events` | `{ action: 1 }`, unique, partial filter `{ action: "ADMIN_BOOTSTRAPPED" }` | Enforces single-use initial Admin bootstrap even under concurrent CLI invocation. |
@@ -25,6 +28,7 @@
 |---|---|---|
 | `sessions` | `{ userId: 1, expiresAt: 1 }` | User sessions and expiry cleanup. |
 | `password_reset_tokens` | `{ userId: 1, expiresAt: 1 }` | Active reset lookup and expiry checks; expiry is enforced by application, not TTL. |
+| `email_verification_tokens` | `{ userId: 1, expiresAt: 1 }` | Current verification request/expiry checks; consumed tokens are retained for auditability. |
 | `artists` | `{ normalizedName: 1 }`, `{ normalizedStageName: 1 }`, `{ publishedAt: 1 }` | Discovery, exact/prefix normalized search and published list. |
 | `artist_follows` | `{ artistId: 1, createdAt: 1 }` | Follower count/list and artist fan eligibility. |
 | `artist_manager_grants` | `{ artistId: 1, userId: 1, revokedAt: 1 }`, `{ userId: 1, revokedAt: 1 }` | Current artist-scoped authority and grant history. |
@@ -41,7 +45,7 @@
 | `reports` | `{ status: 1, createdAt: 1 }`, `{ assignedModeratorId: 1, status: 1, createdAt: 1 }`, `{ targetType: 1, targetId: 1, status: 1 }` | Admin/moderator moderation queues and target reports. |
 | `audit_events` | `{ targetType: 1, targetId: 1, createdAt: 1 }`, `{ actorUserId: 1, createdAt: 1 }` | Audit investigation. |
 
-No new unique rule is added for optional `email`, `username`, or active manager grants; those need a separate product decision and null/missing semantics. Do not add TTL to sessions/audit/votes until retention is approved.
+Email uniqueness applies only to verified addresses; pending/unverified addresses may be shared but cannot sign in or recover an account. Existing email values without `emailVerifiedAt` are unverified and must be verified before use. Do not add TTL to sessions/audit/votes or verification tokens until retention is approved.
 
 ## Apply, verify, and readiness
 

@@ -145,7 +145,7 @@ sequenceDiagram
 - Cursor pagination cho feed/posts/notifications; giới hạn page size server-side.
 - Follow PUT/DELETE idempotent; reaction unique; vote single insert + unique index; upload completion kiểm tra state.
 - Error response đề xuất: status, code, title, detail, requestId, fieldErrors tùy chọn. Mapping: 400 validation, 401 unauthenticated, 403 forbidden, 404 not found/concealed theo policy, 409 conflict/already voted, 413 too large, 429 rate limited, 5xx unexpected.
-- Không trả stack trace/secret/PII. Email adapter có thể fake/dev; không gửi email cho tới khi provider được chọn.
+- Không trả stack trace/secret/PII. Nodemailer gửi email qua SMTP cấu hình bằng environment; Development không có SMTP ghi link vào hộp thư giả, Production yêu cầu SMTP.
 
 ## 9. Error, logging và audit
 

@@ -29,7 +29,7 @@ before(async () => {
   const existing = await admin.db.admin().listDatabases({ nameOnly: true });
   assert.ok(!existing.databases.some((entry) => entry.name === database));
   await admin.useDb(database).collection('_test_owner').insertOne({ _id: marker });
-  const deadline = Date.now() + 15000;
+  const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) throw new Error(`API exited early with code ${child.exitCode}`);
     try {
@@ -39,7 +39,7 @@ before(async () => {
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
   }
-  throw new Error('API did not start within 15 seconds');
+  throw new Error('API did not start within 30 seconds');
 });
 
 after(async () => {

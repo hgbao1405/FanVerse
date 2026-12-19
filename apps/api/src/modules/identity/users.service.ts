@@ -1,10 +1,10 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, Types } from 'mongoose';
+import { ClientSession, Model, Types } from 'mongoose';
 import { USER_MODEL, UserRecord, UserStatus } from './user.schema';
 
 export interface RegisterUserInput {
-  loginIdentifier: string;
+  username: string;
   email?: string | null;
   displayName: string;
   passwordHash: string;
@@ -14,7 +14,9 @@ export interface UserProfile {
   id: string;
   displayName: string;
   email: string | null;
-  username: string | null;
+  emailVerifiedAt: string | null;
+  pendingEmail: string | null;
+  username: string;
   avatarUrl: string | null;
   bio: string | null;
   globalRole: UserRecord['globalRole'];
@@ -28,8 +30,11 @@ export class UsersService {
   async create(input: RegisterUserInput): Promise<UserRecord> {
     try {
       return await this.users.create({
-        loginIdentifier: normalizeLoginIdentifier(input.loginIdentifier),
-        email: input.email?.trim().toLowerCase() ?? null,
+        loginIdentifier: normalizeLoginIdentifier(input.username),
+        username: normalizeLoginIdentifier(input.username),
+        email: null,
+        emailVerifiedAt: null,
+        pendingEmail: input.email?.trim().toLowerCase() ?? null,
         displayName: input.displayName.trim(),
         passwordHash: input.passwordHash,
         globalRole: 'FAN',
@@ -42,21 +47,15 @@ export class UsersService {
     }
   }
 
-  async findCredential(loginIdentifier: string): Promise<UserRecord | null> {
-    const normalized = normalizeLoginIdentifier(loginIdentifier);
-    const byLogin = await this.users
-      .findOne({ loginIdentifier: normalized })
+  async findCredential(identifier: string): Promise<UserRecord | null> {
+    const normalized = normalizeLoginIdentifier(identifier);
+    return this.users
+      .findOne({
+        $or: [{ username: normalized }, { email: normalized, emailVerifiedAt: { $type: 'date' } }],
+      })
       .select('+passwordHash')
       .lean<UserRecord>()
       .exec();
-    if (byLogin) return byLogin;
-    const byEmail = await this.users
-      .find({ email: normalized })
-      .limit(2)
-      .select('+passwordHash')
-      .lean<UserRecord[]>()
-      .exec();
-    return byEmail.length === 1 ? byEmail[0]! : null;
   }
 
   findCredentialById(userId: Types.ObjectId): Promise<UserRecord | null> {
@@ -71,6 +70,13 @@ export class UsersService {
     return this.users.findOne({ _id: userId, status: UserStatus.ACTIVE }).lean<UserRecord>().exec();
   }
 
+  findActiveByUsername(username: string): Promise<UserRecord | null> {
+    return this.users
+      .findOne({ username: normalizeLoginIdentifier(username), status: UserStatus.ACTIVE })
+      .lean<UserRecord>()
+      .exec();
+  }
+
   findById(userId: string | Types.ObjectId): Promise<UserRecord | null> {
     return this.users.findById(userId).lean<UserRecord>().exec();
   }
@@ -81,21 +87,56 @@ export class UsersService {
   ): Promise<UserProfile> {
     const update: Record<string, unknown> = {};
     if (changes.displayName !== undefined) update.displayName = changes.displayName.trim();
-    if (changes.username !== undefined)
-      update.username = changes.username?.trim().toLowerCase() ?? null;
+    if (changes.username !== undefined) {
+      const username = normalizeLoginIdentifier(changes.username);
+      update.username = username;
+      update.loginIdentifier = username;
+    }
     if (changes.avatarMediaId !== undefined) update.avatarMediaId = changes.avatarMediaId;
     if (changes.bio !== undefined) update.bio = changes.bio?.trim() ?? null;
 
-    const user = await this.users
-      .findOneAndUpdate(
-        { _id: userId, status: UserStatus.ACTIVE },
-        { $set: update },
-        { returnDocument: 'after', runValidators: true },
-      )
-      .lean<UserRecord>()
-      .exec();
-    if (!user) throw new ConflictException('The account is no longer active.');
-    return toUserProfile(user);
+    try {
+      const user = await this.users
+        .findOneAndUpdate(
+          { _id: userId, status: UserStatus.ACTIVE },
+          { $set: update },
+          { returnDocument: 'after', runValidators: true },
+        )
+        .lean<UserRecord>()
+        .exec();
+      if (!user) throw new ConflictException('The account is no longer active.');
+      return toUserProfile(user);
+    } catch (error) {
+      if (isDuplicateKey(error)) throw new ConflictException('That username is already in use.');
+      throw error;
+    }
+  }
+
+  async setPendingEmail(
+    userId: Types.ObjectId,
+    email: string,
+    session: ClientSession,
+  ): Promise<boolean> {
+    const result = await this.users.updateOne(
+      { _id: userId, status: UserStatus.ACTIVE },
+      { $set: { pendingEmail: email } },
+      { session, runValidators: true },
+    );
+    return result.modifiedCount === 1 || result.matchedCount === 1;
+  }
+
+  async confirmPendingEmail(
+    userId: Types.ObjectId,
+    email: string,
+    verifiedAt: Date,
+    session: ClientSession,
+  ): Promise<boolean> {
+    const result = await this.users.updateOne(
+      { _id: userId, status: UserStatus.ACTIVE, pendingEmail: email },
+      { $set: { email, emailVerifiedAt: verifiedAt, pendingEmail: null } },
+      { session, runValidators: true },
+    );
+    return result.modifiedCount === 1;
   }
 
   async changePasswordHash(
@@ -139,7 +180,9 @@ function toUserProfile(user: UserRecord): UserProfile {
     id: user._id.toString(),
     displayName: user.displayName,
     email: user.email ?? null,
-    username: user.username ?? null,
+    emailVerifiedAt: user.emailVerifiedAt?.toISOString() ?? null,
+    pendingEmail: user.pendingEmail ?? null,
+    username: user.username,
     avatarUrl: null,
     bio: user.bio ?? null,
     globalRole: user.globalRole,
