@@ -70,6 +70,7 @@ export const UserSchema = new Schema<UserRecord>(
   { collection: 'users', timestamps: true, strict: true, strictQuery: true, versionKey: false },
 );
 
+// Required legacy alias: uniqueness applies to every user, without a partial filter.
 UserSchema.index({ loginIdentifier: 1 }, { unique: true, name: 'uq_users_login_identifier' });
 UserSchema.index({ username: 1 }, { unique: true, name: 'uq_users_username' });
 UserSchema.index(
@@ -77,6 +78,7 @@ UserSchema.index(
   {
     unique: true,
     name: 'uq_users_email_claim',
+    // Users without a current or pending email have no claim to reserve.
     partialFilterExpression: { 'emailClaimKeys.0': { $exists: true } },
   },
 );

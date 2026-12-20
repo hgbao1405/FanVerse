@@ -197,4 +197,11 @@ Quyết định sản phẩm và stack tại Mục 3–4, 7, 9 được coi là 
 
 Chức năng đạt acceptance criteria đã chốt; quyền và validation phía server; giao diện có trạng thái cần thiết; test phù hợp chạy thành công hoặc lỗi môi trường được nêu rõ; lint/type-check/build đạt hoặc có giới hạn được ghi nhận; không có secret/dữ liệu cá nhân thật; tài liệu và thay đổi schema/index cập nhật; diff được rà soát và thay đổi ngoài phạm vi được giải thích.
 
+### Quy trình sửa lỗi
+
+- Mỗi lần sửa lỗi phải rà soát tài liệu liên quan và cập nhật tài liệu trong cùng thay đổi nếu hành vi, API/DTO, schema/index, cấu hình, luồng UI hoặc cách chạy/kiểm thử bị ảnh hưởng.
+- Tài liệu phải mô tả trạng thái sau khi sửa; không để ví dụ, hợp đồng hoặc hướng dẫn cũ mâu thuẫn với mã nguồn.
+- Bổ sung hoặc cập nhật test để khóa lỗi đã sửa khi có thể. Nếu báo cáo kiểm thử hoặc hướng dẫn vận hành bị ảnh hưởng, cập nhật chúng cùng lúc.
+- Phần bàn giao nêu tài liệu đã cập nhật; nếu sau khi rà soát không cần sửa tài liệu nào, ghi rõ đã rà soát và lý do.
+
 Mỗi nhiệm vụ triển khai cần báo cáo phạm vi, kế hoạch ngắn, file dự kiến, tiêu chí nghiệm thu; sau khi làm báo cáo file thay đổi, lệnh kiểm tra/kết quả, rủi ro và việc còn lại. Làm theo từng phase/module nhỏ; chỉ chuyển phase sau khi kết quả phase trước được báo cáo và người dùng xác nhận.

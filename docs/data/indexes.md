@@ -8,9 +8,9 @@
 
 | Collection | Keys / options | Purpose / precondition |
 |---|---|---|
-| `users` | `{ username: 1 }`, unique | Normalize lowercase; required login identity. Preflight existing records for missing/duplicate usernames before applying. |
-| `users` | `{ emailClaimKeys: 1 }`, unique multikey, partial filter `{ "emailClaimKeys.0": { $exists: true } }` | Reserves every normalized current or pending email across accounts, regardless of verification, while allowing accounts without an email. Before creation, backfill claim keys from both `email` and `pendingEmail` after a cross-field duplicate preflight. |
-| `users` | `{ loginIdentifier: 1 }`, unique | Legacy alias retained during transition; registration and username edits keep it in sync. |
+| `users` | `{ username: 1 }`, unique, no partial filter | Normalize lowercase; required login identity. Preflight existing records for missing/duplicate usernames before applying. |
+| `users` | `{ emailClaimKeys: 1 }`, unique multikey, partial filter `{ "emailClaimKeys.0": { $exists: true } }` | Reserves every normalized current or pending email across accounts, regardless of verification, while allowing accounts without an email claim. Before creation, backfill claim keys from both `email` and `pendingEmail` after a cross-field duplicate preflight. |
+| `users` | `{ loginIdentifier: 1 }`, unique, no partial filter | Legacy alias retained during transition; registration and username edits keep it in sync. Every user document has this required alias, so uniqueness applies to all users. |
 | `email_verification_tokens` | `{ tokenHash: 1 }`, unique | One-time email verification; raw token is never stored. |
 | `sessions` | `{ tokenHash: 1 }`, unique | Session token lookup/revocation. |
 | `password_reset_tokens` | `{ tokenHash: 1 }`, unique | One-time password reset token lookup; only token hashes are stored. |
