@@ -8,9 +8,9 @@
 
 | Collection | Keys / options | Purpose / precondition |
 |---|---|---|
-| `users` | `{ username: 1 }`, unique | Normalize lowercase; required login identity. Preflight existing records for missing/duplicate usernames before applying. |
-| `users` | `{ email: 1 }`, unique, partial filter `{ email: { $type: "string" }, emailVerifiedAt: { $type: "date" } }` | Ensures a verified email maps to one account. Before creation, scan for duplicate verified emails; pending/unverified emails are excluded. |
-| `users` | `{ loginIdentifier: 1 }`, unique | Legacy alias retained during transition; registration and username edits keep it in sync. |
+| `users` | `{ username: 1 }`, unique, no partial filter | Normalize lowercase; required login identity. Preflight existing records for missing/duplicate usernames before applying. |
+| `users` | `{ emailClaimKeys: 1 }`, unique multikey, partial filter `{ "emailClaimKeys.0": { $exists: true } }` | Reserves every normalized current or pending email across accounts, regardless of verification, while allowing accounts without an email claim. Before creation, backfill claim keys from both `email` and `pendingEmail` after a cross-field duplicate preflight. |
+| `users` | `{ loginIdentifier: 1 }`, unique, no partial filter | Legacy alias retained during transition; registration and username edits keep it in sync. Every user document has this required alias, so uniqueness applies to all users. |
 | `email_verification_tokens` | `{ tokenHash: 1 }`, unique | One-time email verification; raw token is never stored. |
 | `sessions` | `{ tokenHash: 1 }`, unique | Session token lookup/revocation. |
 | `password_reset_tokens` | `{ tokenHash: 1 }`, unique | One-time password reset token lookup; only token hashes are stored. |
@@ -45,7 +45,7 @@
 | `reports` | `{ status: 1, createdAt: 1 }`, `{ assignedModeratorId: 1, status: 1, createdAt: 1 }`, `{ targetType: 1, targetId: 1, status: 1 }` | Admin/moderator moderation queues and target reports. |
 | `audit_events` | `{ targetType: 1, targetId: 1, createdAt: 1 }`, `{ actorUserId: 1, createdAt: 1 }` | Audit investigation. |
 
-Email uniqueness applies only to verified addresses; pending/unverified addresses may be shared but cannot sign in or recover an account. Existing email values without `emailVerifiedAt` are unverified and must be verified before use. Do not add TTL to sessions/audit/votes or verification tokens until retention is approved.
+Every email address is reserved uniquely as soon as it is submitted, whether verified or pending. `emailClaimKeys` contains the normalized current and pending addresses, so a unique multikey index prevents cross-field collisions. On verification, the new address remains claimed and the replaced current address is released. Existing email values without `emailVerifiedAt` are unverified and must be verified before use. Do not add TTL to sessions/audit/votes or verification tokens until retention is approved.
 
 ## Apply, verify, and readiness
 

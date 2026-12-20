@@ -23,11 +23,11 @@ const required: Array<{
   },
   {
     collection: 'users',
-    key: { email: 1 },
-    name: 'uq_users_verified_email',
+    key: { emailClaimKeys: 1 },
+    name: 'uq_users_email_claim',
     options: {
       unique: true,
-      partialFilterExpression: { email: { $type: 'string' }, emailVerifiedAt: { $type: 'date' } },
+      partialFilterExpression: { 'emailClaimKeys.0': { $exists: true } },
     },
   },
   {

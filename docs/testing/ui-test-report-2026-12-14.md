@@ -13,7 +13,7 @@ Email development mặc định vẫn dùng hộp thư giả. Khi cấu hình SM
 
 ## Kết quả
 
-- **12 test UI đạt** trong 4 file test; gồm email bắt buộc khi đăng ký, không tạo phiên trước xác minh, chuyển ngay sang đăng nhập và không hiện Unauthorized khi API logout từ chối, xóa hồ sơ phía client, đăng nhập bằng email hoặc username, chỉnh riêng từng trường, xác nhận mật khẩu và nút hiện/ẩn có nhãn truy cập được.
+- **22 test web/UI/API client đạt** trong 4 file test; gồm đồng bộ BroadcastChannel và storage fallback, popup không lặp, 401 từ tab nền, chặn API riêng tư sau logout, truy cập route cần đăng nhập, response cũ trả 401 hoặc 200 sau khi đăng nhập lại bằng tài khoản khác, giữ nguyên dữ liệu công khai, email bắt buộc khi đăng ký, không tạo phiên trước xác minh và xóa state riêng tư phía client.
 - **2 test API unit và 3 test integration đạt.** Integration chạy tuần tự để tránh hai Nest API cạnh tranh tài nguyên khởi động.
 - **Build, lint, format check đạt.** Kiểm thử tích hợp đăng ký/xác minh/session chạy trên MongoDB test riêng; không đụng dữ liệu `fanverse_dev`.
 

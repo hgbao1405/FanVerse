@@ -231,7 +231,7 @@ export class AuthService {
     } catch (error) {
       if (isDuplicateKey(error)) {
         throw new ConflictException(
-          'That verified email is already associated with another account.',
+          'That email address is already reserved by another account.',
         );
       }
       throw error;

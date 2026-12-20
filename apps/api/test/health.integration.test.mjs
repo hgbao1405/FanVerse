@@ -62,4 +62,16 @@ test('readiness reports a read-only MongoDB ping', async () => {
   const response = await fetch(`${baseUrl}/api/v1/health`);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: 'ok', checks: { mongodb: 'ok' } });
+
+  const userIndexes = await admin.useDb(database).collection('users').listIndexes().toArray();
+  const loginIdentifierIndex = userIndexes.find(
+    (index) => index.name === 'uq_users_login_identifier',
+  );
+  const emailClaimIndex = userIndexes.find((index) => index.name === 'uq_users_email_claim');
+  assert.equal(loginIdentifierIndex?.unique, true);
+  assert.equal(loginIdentifierIndex?.partialFilterExpression, undefined);
+  assert.equal(emailClaimIndex?.unique, true);
+  assert.deepEqual(emailClaimIndex?.partialFilterExpression, {
+    'emailClaimKeys.0': { $exists: true },
+  });
 });
