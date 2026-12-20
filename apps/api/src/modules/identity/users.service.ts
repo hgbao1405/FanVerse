@@ -35,6 +35,7 @@ export class UsersService {
         email: null,
         emailVerifiedAt: null,
         pendingEmail: input.email?.trim().toLowerCase() ?? null,
+        emailClaimKeys: input.email ? [normalizeEmail(input.email)] : [],
         displayName: input.displayName.trim(),
         passwordHash: input.passwordHash,
         globalRole: 'FAN',
@@ -42,7 +43,7 @@ export class UsersService {
       });
     } catch (error) {
       if (isDuplicateKey(error))
-        throw new ConflictException('An account with this login identifier already exists.');
+        throw new ConflictException('The username or email address is already in use.');
       throw error;
     }
   }
@@ -117,12 +118,37 @@ export class UsersService {
     email: string,
     session: ClientSession,
   ): Promise<boolean> {
-    const result = await this.users.updateOne(
-      { _id: userId, status: UserStatus.ACTIVE },
-      { $set: { pendingEmail: email } },
-      { session, runValidators: true },
-    );
-    return result.modifiedCount === 1 || result.matchedCount === 1;
+    try {
+      const result = await this.users.updateOne(
+        { _id: userId, status: UserStatus.ACTIVE },
+        [
+          {
+            $set: {
+              pendingEmail: email,
+              emailClaimKeys: {
+                $setUnion: [
+                  { $ifNull: ['$emailClaimKeys', []] },
+                  [email],
+                  {
+                    $cond: [
+                      { $eq: [{ $type: '$email' }, 'string'] },
+                      ['$email'],
+                      [],
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        ],
+        { session },
+      );
+      return result.modifiedCount === 1 || result.matchedCount === 1;
+    } catch (error) {
+      if (isDuplicateKey(error))
+        throw new ConflictException('That email address is already reserved by another account.');
+      throw error;
+    }
   }
 
   async confirmPendingEmail(
@@ -133,7 +159,7 @@ export class UsersService {
   ): Promise<boolean> {
     const result = await this.users.updateOne(
       { _id: userId, status: UserStatus.ACTIVE, pendingEmail: email },
-      { $set: { email, emailVerifiedAt: verifiedAt, pendingEmail: null } },
+      { $set: { email, emailVerifiedAt: verifiedAt, pendingEmail: null, emailClaimKeys: [email] } },
       { session, runValidators: true },
     );
     return result.modifiedCount === 1;
@@ -172,6 +198,10 @@ export class UsersService {
 }
 
 export function normalizeLoginIdentifier(value: string): string {
+  return value.trim().normalize('NFKC').toLowerCase();
+}
+
+function normalizeEmail(value: string): string {
   return value.trim().normalize('NFKC').toLowerCase();
 }
 

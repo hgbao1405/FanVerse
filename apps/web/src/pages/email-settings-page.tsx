@@ -1,14 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faArrowLeft, faEnvelope } from '@fortawesome/free-solid-svg-icons';
 import { Link } from 'react-router-dom';
-import { apiRequest, restoreSession, setCurrentUser, subscribeToAuth } from '../api/auth-api';
+import {
+  apiRequest,
+  isAuthStateError,
+  getCurrentUser,
+  setCurrentUser,
+  subscribeToAuth,
+} from '../api/auth-api';
 import type { UserProfile } from '../api/auth-api';
 
 export function EmailSettingsPage() {
-  const [user, setUser] = useState<UserProfile | null>(null);
-  const [email, setEmail] = useState('');
+  const initialUser = getCurrentUser();
+  const previousUserId = useRef(initialUser?.id ?? null);
+  const [user, setUser] = useState<UserProfile | null>(initialUser);
+  const [email, setEmail] = useState(initialUser?.pendingEmail ?? initialUser?.email ?? '');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -16,20 +24,19 @@ export function EmailSettingsPage() {
   useEffect(() => {
     const unsubscribe = subscribeToAuth((profile) => {
       setUser(profile);
-      if (!profile) {
+      if (profile && profile.id !== previousUserId.current) {
+        previousUserId.current = profile.id;
+        setEmail(profile.pendingEmail ?? profile.email ?? '');
+        setMessage('');
+        setError('');
+      } else if (!profile) {
+        previousUserId.current = null;
         setEmail('');
         setMessage('');
         setError('');
+        setBusy(false);
       }
     });
-    void restoreSession()
-      .then((profile) => {
-        setUser(profile);
-        setEmail(profile.pendingEmail ?? profile.email ?? '');
-      })
-      .catch((reason: unknown) =>
-        setError(reason instanceof Error ? reason.message : 'Không tải được thông tin tài khoản.'),
-      );
     return unsubscribe;
   }, []);
 
@@ -53,6 +60,7 @@ export function EmailSettingsPage() {
           : 'Liên kết xác minh đã được ghi vào hộp thư giả của môi trường phát triển.',
       );
     } catch (reason) {
+      if (isAuthStateError(reason)) return;
       setError(reason instanceof Error ? reason.message : 'Không gửi được email xác minh.');
     } finally {
       setBusy(false);
@@ -106,29 +114,31 @@ export function EmailSettingsPage() {
           {error}
         </p>
       )}
-      <form onSubmit={submit} className="mt-6 space-y-4">
-        <label className="block text-sm font-semibold" htmlFor="account-email">
-          Email
-        </label>
-        <input
-          id="account-email"
-          type="email"
-          autoComplete="email"
-          required
-          maxLength={254}
-          value={email}
-          onChange={(event) => setEmail(event.currentTarget.value)}
-          className="w-full rounded-xl border border-slate-200 px-4 py-3 font-normal outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
-        />
-        <button
-          type="submit"
-          disabled={busy || !email.trim()}
-          className="w-full rounded-xl bg-violet-700 px-4 py-3 font-bold text-white disabled:opacity-50"
-        >
-          <FontAwesomeIcon icon={faEnvelope} aria-hidden="true" className="mr-2" />
-          {busy ? 'Đang gửi…' : 'Gửi liên kết xác minh'}
-        </button>
-      </form>
+      {user && (
+        <form onSubmit={submit} className="mt-6 space-y-4">
+          <label className="block text-sm font-semibold" htmlFor="account-email">
+            Email
+          </label>
+          <input
+            id="account-email"
+            type="email"
+            autoComplete="email"
+            required
+            maxLength={254}
+            value={email}
+            onChange={(event) => setEmail(event.currentTarget.value)}
+            className="w-full rounded-xl border border-slate-200 px-4 py-3 font-normal outline-none focus:border-violet-500 focus:ring-2 focus:ring-violet-100"
+          />
+          <button
+            type="submit"
+            disabled={busy || !email.trim()}
+            className="w-full rounded-xl bg-violet-700 px-4 py-3 font-bold text-white disabled:opacity-50"
+          >
+            <FontAwesomeIcon icon={faEnvelope} aria-hidden="true" className="mr-2" />
+            {busy ? 'Đang gửi…' : 'Gửi liên kết xác minh'}
+          </button>
+        </form>
+      )}
     </section>
   );
 }

@@ -141,6 +141,31 @@ describe('AuthPage password visibility', () => {
     expect(screen.queryByText('gia_user')).not.toBeInTheDocument();
   });
 
+  it('replaces the previous account profile after signing in as a different user', async () => {
+    setCurrentUser(signedInUser);
+    render(
+      <MemoryRouter>
+        <AuthPage />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('gia_user')).toBeInTheDocument();
+
+    act(() =>
+      setCurrentUser({
+        ...signedInUser,
+        id: 'user-2',
+        displayName: 'Second User',
+        username: 'second_user',
+        email: 'second@example.test',
+      }),
+    );
+
+    expect(await screen.findByText('second_user')).toBeInTheDocument();
+    expect(screen.getByText('Second User')).toBeInTheDocument();
+    expect(screen.queryByText('gia_user')).not.toBeInTheDocument();
+    expect(screen.queryByText('gia@example.test')).not.toBeInTheDocument();
+  });
+
   it('requires matching new passwords before making the change-password request', async () => {
     setCurrentUser(signedInUser);
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

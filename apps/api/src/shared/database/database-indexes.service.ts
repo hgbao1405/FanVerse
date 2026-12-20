@@ -13,7 +13,10 @@ const required: Array<{
     collection: 'users',
     key: { loginIdentifier: 1 },
     name: 'uq_users_login_identifier',
-    options: { unique: true },
+    options: {
+      unique: true,
+      partialFilterExpression: { 'emailClaimKeys.0': { $exists: true } },
+    },
   },
   {
     collection: 'users',
@@ -23,12 +26,9 @@ const required: Array<{
   },
   {
     collection: 'users',
-    key: { email: 1 },
-    name: 'uq_users_verified_email',
-    options: {
-      unique: true,
-      partialFilterExpression: { email: { $type: 'string' }, emailVerifiedAt: { $type: 'date' } },
-    },
+    key: { emailClaimKeys: 1 },
+    name: 'uq_users_email_claim',
+    options: { unique: true },
   },
   {
     collection: 'sessions',

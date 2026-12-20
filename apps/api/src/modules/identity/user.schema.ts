@@ -22,6 +22,8 @@ export interface UserRecord {
   email?: string | null;
   emailVerifiedAt?: Date | null;
   pendingEmail?: string | null;
+  /** Normalized current and pending email reservations; protected by a unique multikey index. */
+  emailClaimKeys: string[];
   passwordHash: string;
   displayName: string;
   avatarMediaId?: Types.ObjectId | null;
@@ -38,6 +40,7 @@ export const UserSchema = new Schema<UserRecord>(
     email: { type: String, trim: true, lowercase: true, maxlength: 254, default: null },
     emailVerifiedAt: { type: Date, default: null },
     pendingEmail: { type: String, trim: true, lowercase: true, maxlength: 254, default: null },
+    emailClaimKeys: { type: [String], lowercase: true, default: [] },
     username: {
       type: String,
       required: true,
@@ -70,10 +73,10 @@ export const UserSchema = new Schema<UserRecord>(
 UserSchema.index({ loginIdentifier: 1 }, { unique: true, name: 'uq_users_login_identifier' });
 UserSchema.index({ username: 1 }, { unique: true, name: 'uq_users_username' });
 UserSchema.index(
-  { email: 1 },
+  { emailClaimKeys: 1 },
   {
     unique: true,
-    name: 'uq_users_verified_email',
-    partialFilterExpression: { email: { $type: 'string' }, emailVerifiedAt: { $type: 'date' } },
+    name: 'uq_users_email_claim',
+    partialFilterExpression: { 'emailClaimKeys.0': { $exists: true } },
   },
 );

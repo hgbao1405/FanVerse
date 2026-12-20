@@ -16,6 +16,7 @@ import {
   apiRequest,
   establishSession,
   getCurrentUser,
+  isAuthStateError,
   setCsrfToken,
   setCurrentUser,
   subscribeToAuth,
@@ -47,6 +48,8 @@ export function AuthPage() {
       } else if (hadAuthenticatedUser.current) {
         hadAuthenticatedUser.current = false;
         setMode('login');
+        setResetToken('');
+        setBusy(false);
       }
       setMessage('');
       setError('');
@@ -158,6 +161,7 @@ export function AuthPage() {
         setMessage('Mật khẩu đã đổi; phiên hiện tại được làm mới và các phiên khác đã bị thu hồi.');
       }
     } catch (reason) {
+      if (isAuthStateError(reason)) return;
       setError(reason instanceof Error ? reason.message : 'Đã xảy ra lỗi.');
     } finally {
       setBusy(false);
@@ -218,7 +222,7 @@ export function AuthPage() {
           </p>
         )}
         {mode === 'profile' && user ? (
-          <div className="mt-6 space-y-5">
+          <div key={user.id} className="mt-6 space-y-5">
             <EditableProfileField
               label="Tên hiển thị"
               value={user.displayName}
@@ -439,6 +443,7 @@ function EditableProfileField(props: {
       await props.onSave(draft.trim());
       setEditing(false);
     } catch (reason) {
+      if (isAuthStateError(reason)) return;
       props.onError(reason instanceof Error ? reason.message : 'Không lưu được thay đổi.');
     } finally {
       setSaving(false);

@@ -68,7 +68,7 @@ Field names are persisted MongoDB fields. The complete required/query index cont
 
 | Collection | Index | Purpose |
 |---|---|---|
-| users | unique username; unique verified email (partial); unique legacy loginIdentifier | Registration/login race protection; email login is unambiguous; legacy field retained during transition |
+| users | unique username; unique `emailClaimKeys` multikey; unique legacy loginIdentifier | Registration/email reservation race protection across current and pending email values; legacy field retained during transition |
 | email_verification_tokens | unique tokenHash; userId + expiresAt | One-time email verification lookup |
 | sessions | userId + expiresAt; unique tokenHash | Session lookup/revocation |
 | password_reset_tokens | userId + expiresAt; unique tokenHash | One-time password reset and expiration lookup |
@@ -88,7 +88,7 @@ Field names are persisted MongoDB fields. The complete required/query index cont
 | reports | status + createdAt; assignedModeratorId + status + createdAt; targetType + targetId + status | Admin/moderator queues and duplicate target lookup |
 | audit_events | targetType + targetId + createdAt; actorUserId + createdAt; unique partial action=ADMIN_BOOTSTRAPPED | Audit investigation and one-time Admin bootstrap guard |
 
-An account can sign in with username or verified email. A partial unique index on verified email keeps email login unambiguous; an address becomes eligible only after its one-time verification token is consumed. Existing email values without `emailVerifiedAt` are treated as unverified. Username is required, normalized, and unique. Text search/no-diacritic behavior must be checked against the selected MongoDB deployment; MVP can begin with normalized prefix search if acceptable.
+An account can sign in with username or verified email. Every submitted email is reserved uniquely, including pending/unverified addresses; an address becomes eligible for email login only after its one-time verification token is consumed. Existing email values without `emailVerifiedAt` are treated as unverified but still reserve the address. Username is required, normalized, and unique. Text search/no-diacritic behavior must be checked against the selected MongoDB deployment; MVP can begin with normalized prefix search if acceptable.
 
 ## 4. Data invariants not guaranteed by foreign keys
 
